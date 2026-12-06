@@ -110,12 +110,19 @@ Design reference: the Design canvas "Vouch: sending a rec" (screens 1–6) and t
 
 ---
 
+## Testing without WhatsApp: `/try`
+`/try?key=<ADMIN_KEY>` is a private page with three pretend phones (Riya, Alexandra, Sam) side by side. What you type runs through the real backend (Claude, Google Places, open tracking, check-ins, "Good call"), and Vouch's replies appear in the right column instead of going over WhatsApp. "Start over" wipes only the pretend phones' data. Voice notes and contact cards can't be tested here; type a phone number when Vouch asks for a contact.
+
+## Meta WhatsApp Cloud API (alternative to Twilio)
+Set `META_ACCESS_TOKEN` and `META_PHONE_NUMBER_ID` and Vouch sends through Meta instead of Twilio. In the Meta app's WhatsApp → Configuration, set the callback URL to `<PUBLIC_BASE_URL>/whatsapp`, the verify token to `META_VERIFY_TOKEN`, and subscribe to the **messages** field. Set `META_APP_SECRET` so Vouch can check that webhooks really come from Meta. Meta's free test number can only message up to 5 phone numbers you add in the app, and the test access token expires after about a day (make a permanent one with a System User for the pilot). Templates: put the approved template names in `META_TEMPLATE_REC` / `_CHECKIN` / `_UPDATE`; their body variables are filled in the same order as the Twilio ones above.
+
 ## How the code is organised
 ```
 app/main.py      web server: /whatsapp webhook, /r/<id> (open → Google Maps), /photo/<id>,
                  /me/<token> pages, /l/<token> shared list, /admin, check-in timer
 app/bot.py       the conversation: understand → find person → send → opens → check-ins → answers
 app/services.py  outside world: Claude (understanding), Google Places, Twilio, speech-to-text
+app/tryout.py    the /try test chat page
 app/pages.py     the web pages (plain server-rendered HTML + CSS, design principles applied)
 app/db.py        SQLite tables: users, contacts, recs, pending, messages, events
 tests/           full-flow tests with fake services (pytest -q)

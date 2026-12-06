@@ -23,7 +23,7 @@ def env(monkeypatch):
     monkeypatch.setenv("ADMIN_KEY", "secret")
     monkeypatch.setenv("CHECKIN_POLL_SECONDS", "0")
     monkeypatch.setenv("CHECKIN_DELAY_HOURS", "72")
-    for m in ["app", "app.db", "app.services", "app.bot", "app.pages", "app.main"]:
+    for m in ["app", "app.db", "app.services", "app.bot", "app.pages", "app.tryout", "app.main"]:
         sys.modules.pop(m, None)
     from app import bot, db, main, services
     db.init()
@@ -165,3 +165,58 @@ def test_pages(env):
     assert "Boston hair" in public and "Vouched for by Riya" in public
     assert env.client.get("/admin?key=secret").status_code == 200
     assert env.client.get("/admin?key=nope").status_code == 403
+
+
+def test_try_page_runs_the_real_flow(env):
+    from app import tryout
+    assert env.client.get("/try?key=nope").status_code == 403
+    assert "Vouch test chat" in env.client.get("/try?key=secret").text
+    alex, riya = tryout.PEOPLE["alexandra"]["phone"], tryout.PEOPLE["riya"]["phone"]
+    env.client.post("/try/send?key=secret", json={"who": "alexandra", "text": "hi"})
+    env.client.post("/try/send?key=secret", json={"who": "riya", "text": "Vouch V&O on Newbury to Alexandra Zaoui"})
+    alex_msgs = env.client.get("/try/messages?key=secret&who=alexandra").json()
+    assert any("Riya vouched for V&O Salon" in m["text"] for m in alex_msgs)
+    assert env.client.get("/try/messages?key=secret&who=riya").json()[-1]["text"].startswith("Sent to Alexandra Zaoui ✓")
+    env.client.post("/try/reset?key=secret")
+    assert env.client.get("/try/messages?key=secret&who=riya").json() == []
+
+
+def test_test_phones_are_never_sent_for_real():
+    from app import services
+    assert services.send(services.TEST_PREFIX + "0001", "hello") is True
+
+
+def test_meta_webhook(env, monkeypatch):
+    from app import services
+    monkeypatch.setattr(services, "META_VERIFY_TOKEN", "vouch-verify")
+    r = env.client.get("/whatsapp", params={"hub.mode": "subscribe", "hub.verify_token": "vouch-verify", "hub.challenge": "42"})
+    assert r.status_code == 200 and r.text == "42"
+    assert env.client.get("/whatsapp", params={"hub.mode": "subscribe", "hub.verify_token": "wrong", "hub.challenge": "42"}).status_code == 403
+
+    def wa(frm, name, msg):
+        return {"entry": [{"changes": [{"value": {"contacts": [{"wa_id": frm, "profile": {"name": name}}], "messages": [{"from": frm, **msg}]}}]}]}
+    env.client.post("/whatsapp", json=wa(ALEX[1:], "Alexandra Zaoui", {"type": "text", "text": {"body": "hi"}}))
+    env.client.post("/whatsapp", json=wa(RIYA[1:], "Riya Kumar", {"type": "text", "text": {"body": "Vouch V&O on Newbury to Alexandra Zaoui"}}))
+    assert "*Riya vouched for V&O Salon*" in last_to(env, ALEX)
+    rec_id = env.db.q1("SELECT id FROM recs")["id"]
+    env.db.x("UPDATE recs SET checkin_due='2000-01-01T00:00:00+00:00' WHERE id=?", (rec_id,))
+    env.bot.send_due_checkins()
+    env.client.post("/whatsapp", json=wa(ALEX[1:], "Alexandra Zaoui", {"type": "button", "button": {"text": "Yes, loved it"}}))
+    assert last_to(env, RIYA).startswith("*Good call.*")
+    # a shared contact card arrives as JSON, not a file
+    env.client.post("/whatsapp", json=wa(RIYA[1:], "Riya Kumar", {"type": "text", "text": {"body": "vouch neptune oyster to sam"}}))
+    env.client.post("/whatsapp", json=wa(RIYA[1:], "Riya Kumar", {"type": "contacts", "contacts": [{"name": {"formatted_name": "Sam Lee"}, "phones": [{"phone": "+1 617 555 0133", "wa_id": "16175550133"}]}]}))
+    assert last_to(env, RIYA).startswith("Sent to Sam Lee ✓")
+
+
+def test_meta_send_format(monkeypatch):
+    from app import services
+    calls = []
+    monkeypatch.setattr(services, "USE_META", True)
+    monkeypatch.setattr(services.httpx, "post", lambda url, json=None, headers=None, timeout=None: calls.append(json) or type("R", (), {"status_code": 200})())
+    services.send("+16175550111", "hello")
+    services.send("+16175550111", "caption", media_url="https://x/photo/1")
+    services.send("+16175550111", content_sid="vouch_checkin", variables={"1": "V&O Salon"})
+    assert calls[0] == {"messaging_product": "whatsapp", "to": "16175550111", "type": "text", "text": {"body": "hello", "preview_url": True}}
+    assert calls[1]["image"] == {"link": "https://x/photo/1", "caption": "caption"}
+    assert calls[2]["template"]["name"] == "vouch_checkin" and calls[2]["template"]["components"][0]["parameters"] == [{"type": "text", "text": "V&O Salon"}]

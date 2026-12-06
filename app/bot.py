@@ -22,9 +22,9 @@ log = logging.getLogger("vouch")
 PUBLIC_BASE_URL = os.environ.get("PUBLIC_BASE_URL", "http://localhost:8000").rstrip("/")
 CHECKIN_DELAY_HOURS = float(os.environ.get("CHECKIN_DELAY_HOURS", "72"))
 # Approved WhatsApp templates (Twilio Content SIDs). Leave empty while testing in the sandbox.
-TEMPLATE_REC = os.environ.get("TWILIO_TEMPLATE_REC", "")          # {{1}} sender first name, {{2}} place, {{3}} note, {{4}} rec id
-TEMPLATE_CHECKIN = os.environ.get("TWILIO_TEMPLATE_CHECKIN", "")  # {{1}} place  (quick replies: Yes, loved it / Yes, it was fine / Not yet)
-TEMPLATE_UPDATE = os.environ.get("TWILIO_TEMPLATE_UPDATE", "")    # {{1}} one line of news for the sender
+TEMPLATE_REC = os.environ.get("TWILIO_TEMPLATE_REC") or os.environ.get("META_TEMPLATE_REC", "")          # {{1}} sender first name, {{2}} place, {{3}} note, {{4}} rec id
+TEMPLATE_CHECKIN = os.environ.get("TWILIO_TEMPLATE_CHECKIN") or os.environ.get("META_TEMPLATE_CHECKIN", "")  # {{1}} place  (quick replies: Yes, loved it / Yes, it was fine / Not yet)
+TEMPLATE_UPDATE = os.environ.get("TWILIO_TEMPLATE_UPDATE") or os.environ.get("META_TEMPLATE_UPDATE", "")    # {{1}} one line of news for the sender
 
 ANSWERS = {
     "loved": ("1", "yes, loved it", "loved it", "loved", "yes loved it"),
@@ -93,7 +93,7 @@ def handle(phone, profile_name, body, media, button_text=""):
         for m in media:
             t = (m.get("type") or "").lower()
             if "vcard" in t:
-                vcards.append(services.download_media(m["url"]).decode("utf-8", "ignore"))
+                vcards.append(m.get("data") or services.download_media(m["url"]).decode("utf-8", "ignore"))
             elif t.startswith("audio/"):
                 text = services.transcribe(services.download_media(m["url"]), t)
                 if text is None:

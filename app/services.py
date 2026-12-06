@@ -20,6 +20,18 @@ TWILIO_ACCOUNT_SID = os.environ.get("TWILIO_ACCOUNT_SID", "")
 TWILIO_AUTH_TOKEN = os.environ.get("TWILIO_AUTH_TOKEN", "")
 TWILIO_WHATSAPP_FROM = os.environ.get("TWILIO_WHATSAPP_FROM", "whatsapp:+14155238886")
 
+# Meta WhatsApp Cloud API (developers.facebook.com). If these are set, Vouch talks to WhatsApp
+# through Meta directly instead of Twilio.
+META_ACCESS_TOKEN = os.environ.get("META_ACCESS_TOKEN", "")
+META_PHONE_NUMBER_ID = os.environ.get("META_PHONE_NUMBER_ID", "")
+META_APP_SECRET = os.environ.get("META_APP_SECRET", "")      # checks that webhooks really come from Meta
+META_VERIFY_TOKEN = os.environ.get("META_VERIFY_TOKEN", "")  # any phrase; type the same one in Meta's webhook setup
+META_GRAPH_VERSION = os.environ.get("META_GRAPH_VERSION", "v24.0")
+META_TEMPLATE_LANG = os.environ.get("META_TEMPLATE_LANG", "en_US")
+TEST_PREFIX = "+1555010"  # pretend phones used by the /try test page (555-01xx numbers are never real)
+USE_META = bool(META_ACCESS_TOKEN and META_PHONE_NUMBER_ID)
+GRAPH = f"https://graph.facebook.com/{META_GRAPH_VERSION}"
+
 
 # ---------------------------------------------------------------- Claude: understand the message
 
@@ -124,8 +136,14 @@ def photo_url(photo_name, width=800):
 
 def send(to_phone, body="", media_url="", content_sid="", variables=None):
     """Send a WhatsApp message. With content_sid it sends an approved template (needed outside
-    WhatsApp's 24-hour window); otherwise a normal free-form message."""
+    WhatsApp's 24-hour window); otherwise a normal free-form message.
+    With Meta, content_sid is the template's name and variables fill its body in order."""
     import json
+
+    if to_phone.startswith(TEST_PREFIX):  # a pretend phone on the /try test page: the message is already logged
+        return True
+    if USE_META:
+        return _send_meta(to_phone, body, media_url, content_sid, variables)
 
     to = "whatsapp:" + to_phone if not to_phone.startswith("whatsapp:") else to_phone
     if not (TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN):
@@ -147,7 +165,33 @@ def send(to_phone, body="", media_url="", content_sid="", variables=None):
     return True
 
 
+def _send_meta(to_phone, body="", media_url="", template="", variables=None):
+    to = to_phone.replace("whatsapp:", "").lstrip("+")
+    msg = {"messaging_product": "whatsapp", "to": to}
+    if template:
+        params = [{"type": "text", "text": str(v)} for _, v in sorted((variables or {}).items())]
+        msg.update(type="template", template={"name": template, "language": {"code": META_TEMPLATE_LANG},
+                                              "components": [{"type": "body", "parameters": params}] if params else []})
+    elif media_url:
+        msg.update(type="image", image={"link": media_url, "caption": body[:1024]})
+    else:
+        msg.update(type="text", text={"body": body[:4096], "preview_url": True})
+    r = httpx.post(f"{GRAPH}/{META_PHONE_NUMBER_ID}/messages", json=msg,
+                   headers={"Authorization": f"Bearer {META_ACCESS_TOKEN}"}, timeout=30)
+    if r.status_code >= 300:
+        log.error("Meta send to %s failed %s: %s", to, r.status_code, r.text[:400])
+        return False
+    return True
+
+
 def download_media(url):
+    if url.startswith("meta:"):  # Meta gives a media id; look up its short-lived URL, then fetch it
+        auth = {"Authorization": f"Bearer {META_ACCESS_TOKEN}"}
+        info = httpx.get(f"{GRAPH}/{url[5:]}", headers=auth, timeout=30)
+        info.raise_for_status()
+        r = httpx.get(info.json()["url"], headers=auth, follow_redirects=True, timeout=60)
+        r.raise_for_status()
+        return r.content
     r = httpx.get(url, auth=(TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN), follow_redirects=True, timeout=60)
     r.raise_for_status()
     return r.content

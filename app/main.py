@@ -4,6 +4,7 @@ import asyncio
 import base64
 import hashlib
 import hmac
+import json
 import logging
 import os
 from contextlib import asynccontextmanager
@@ -11,7 +12,7 @@ from contextlib import asynccontextmanager
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
 
-from . import bot, db, pages, services
+from . import bot, db, pages, services, tryout
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("vouch")
@@ -55,8 +56,62 @@ def signature_ok(url, params, signature):
     return hmac.compare_digest(expected, signature or "")
 
 
+@app.get("/whatsapp")
+def meta_verify(request: Request):
+    """Meta calls this once when you save the webhook URL, to check it's really ours."""
+    q = request.query_params
+    if q.get("hub.mode") == "subscribe" and services.META_VERIFY_TOKEN and q.get("hub.verify_token") == services.META_VERIFY_TOKEN:
+        return PlainTextResponse(q.get("hub.challenge", ""))
+    raise HTTPException(403)
+
+
+def meta_signature_ok(raw, header):
+    if not services.META_APP_SECRET:
+        return True
+    expected = "sha256=" + hmac.new(services.META_APP_SECRET.encode(), raw, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, header or "")
+
+
+def meta_messages(payload):
+    """Turns Meta's webhook JSON into (phone, name, body, media, button) tuples, one per incoming message."""
+    out = []
+    for entry in payload.get("entry", []):
+        for change in entry.get("changes", []):
+            v = change.get("value", {})
+            names = {c.get("wa_id"): (c.get("profile") or {}).get("name", "") for c in v.get("contacts", [])}
+            for m in v.get("messages", []):
+                t, body, media, button = m.get("type"), "", [], ""
+                if t == "text":
+                    body = m["text"].get("body", "")
+                elif t in ("audio", "image"):
+                    media = [{"url": "meta:" + m[t]["id"], "type": m[t].get("mime_type", t + "/")}]
+                    body = m[t].get("caption", "")
+                elif t == "contacts":
+                    for c in m.get("contacts", []):
+                        phones = c.get("phones") or [{}]
+                        tel = phones[0].get("wa_id") or phones[0].get("phone", "")
+                        name = (c.get("name") or {}).get("formatted_name", "")
+                        media.append({"type": "text/vcard", "data": f"BEGIN:VCARD\nFN:{name}\nTEL:{tel}\nEND:VCARD"})
+                elif t == "button":
+                    button = m["button"].get("text", "")
+                elif t == "interactive":
+                    i = m.get("interactive", {})
+                    button = (i.get("button_reply") or i.get("list_reply") or {}).get("title", "")
+                else:
+                    continue
+                out.append(("+" + m["from"], names.get(m["from"], ""), body, media, button))
+    return out
+
+
 @app.post("/whatsapp")
 async def whatsapp(request: Request, background: BackgroundTasks):
+    if "json" in request.headers.get("content-type", ""):  # Meta Cloud API
+        raw = await request.body()
+        if not meta_signature_ok(raw, request.headers.get("X-Hub-Signature-256")):
+            raise HTTPException(403, "bad signature")
+        for args in meta_messages(json.loads(raw or b"{}")):
+            background.add_task(bot.handle, *args)
+        return {"ok": True}
     params = {k: str(v) for k, v in (await request.form()).items()}
     if not signature_ok(f"{PUBLIC_BASE_URL}/whatsapp", params, request.headers.get("X-Twilio-Signature")):
         raise HTTPException(403, "bad signature")
@@ -137,6 +192,41 @@ def run_checkins(key: str = ""):
     if not ADMIN_KEY or key != ADMIN_KEY:
         raise HTTPException(403)
     return {"sent": bot.send_due_checkins()}
+
+
+# ---------------------------------------------------------------- test chat (no WhatsApp needed)
+
+def _key_ok(key):
+    if not ADMIN_KEY or key != ADMIN_KEY:
+        raise HTTPException(403, "Add ?key=YOUR_ADMIN_KEY")
+
+
+@app.get("/try", response_class=HTMLResponse)
+def try_page(key: str = ""):
+    _key_ok(key)
+    return tryout.page(key)
+
+
+@app.post("/try/send")
+async def try_send(request: Request, background: BackgroundTasks, key: str = ""):
+    _key_ok(key)
+    d = await request.json()
+    who = tryout.person(d.get("who", ""))
+    background.add_task(bot.handle, who["phone"], who["name"], d.get("text", ""), [], d.get("button", ""))
+    return {"ok": True}
+
+
+@app.get("/try/messages")
+def try_messages(key: str = "", who: str = ""):
+    _key_ok(key)
+    return tryout.messages(tryout.person(who)["phone"])
+
+
+@app.post("/try/reset")
+def try_reset(key: str = ""):
+    _key_ok(key)
+    tryout.reset()
+    return {"ok": True}
 
 
 @app.get("/")
