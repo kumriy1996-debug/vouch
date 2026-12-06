@@ -44,7 +44,7 @@ def env(monkeypatch):
         if "my recs" in t:
             return {"intent": "my_recs"}
         if "vouch" in t or "send" in t:
-            who = "Alexandra Zaoui" if "zaoui" in t else ("Alex" if "alex" in t else "Sam")
+            who = "me" if " to me" in t else ("Alexandra Zaoui" if "zaoui" in t else ("Alex" if "alex" in t else "Sam"))
             biz = "V&O" if "v&o" in t else "Neptune Oyster"
             return {"intent": "send_rec", "recipient_name": who, "business_name": biz,
                     "location_hint": "Newbury Street", "note": "Ask for Bona. She's my favorite."}
@@ -251,3 +251,16 @@ def test_telegram_send_format(monkeypatch):
     url, body = calls[0]
     assert url.endswith("/sendMessage") and body["chat_id"] == "42" and body["text"] == "<b>Good call.</b>\nA &amp; B"
     assert body["reply_markup"]["keyboard"] == [[{"text": "Yes, loved it"}]]
+
+
+def test_vouch_to_yourself(env):
+    env.msg(RIYA, "Riya Kumar", "vouch v&o to me")
+    mine = [b for (to, b, m) in env.sent if to == RIYA]
+    assert any("*Riya vouched for V&O Salon*" in b for b in mine) and mine[-1].startswith("Sent to Riya Kumar ✓")
+    rec_id = env.db.q1("SELECT id FROM recs")["id"]
+    env.client.get(f"/r/{rec_id}", headers={"user-agent": "Mozilla/5.0 iPhone"}, follow_redirects=False)
+    assert last_to(env, RIYA) == "Riya opened your rec · V&O Salon"
+    env.db.x("UPDATE recs SET checkin_due='2000-01-01T00:00:00+00:00' WHERE id=?", (rec_id,))
+    env.bot.send_due_checkins()
+    env.msg(RIYA, "Riya Kumar", "Yes, loved it", button="Yes, loved it")
+    assert last_to(env, RIYA).startswith("*Good call.*")

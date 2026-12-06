@@ -140,7 +140,11 @@ def handle(phone, profile_name, body, media, button_text=""):
             return say(phone, intent.get("chat_reply") or "Tell me a place and who it’s for. A voice note works too.")
 
         request = {k: intent.get(k, "") for k in ("recipient_name", "business_name", "location_hint", "note")}
-        matches = db.find_contacts(phone, request["recipient_name"])
+        to = request["recipient_name"].strip().lower()
+        if to in ("me", "myself") or (sender["name"] and to == sender["name"].strip().lower()):
+            matches = [{"name": sender["name"] or "you", "phone": phone}]  # vouching to yourself: handy for solo testing
+        else:
+            matches = db.find_contacts(phone, request["recipient_name"])
         if len(matches) == 1:
             db.clear_pending(phone)
             return send_rec(sender, matches[0], request)
