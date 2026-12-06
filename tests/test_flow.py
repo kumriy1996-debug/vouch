@@ -1,0 +1,167 @@
+"""End-to-end test of the whole Vouch flow with fake Claude / Google / Twilio.
+
+Run:  pytest -q
+"""
+
+import importlib
+import os
+import sys
+import tempfile
+
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+RIYA, ALEX, ALEX_PARK, SAM = "+16175550100", "+16175550111", "+16175550122", "+16175550133"
+
+
+@pytest.fixture()
+def env(monkeypatch):
+    monkeypatch.setenv("DATA_DIR", tempfile.mkdtemp())
+    monkeypatch.setenv("PUBLIC_BASE_URL", "https://vouch.test")
+    monkeypatch.setenv("ADMIN_KEY", "secret")
+    monkeypatch.setenv("CHECKIN_POLL_SECONDS", "0")
+    monkeypatch.setenv("CHECKIN_DELAY_HOURS", "72")
+    for m in ["app", "app.db", "app.services", "app.bot", "app.pages", "app.main"]:
+        sys.modules.pop(m, None)
+    from app import bot, db, main, services
+    db.init()
+
+    sent = []
+    monkeypatch.setattr(services, "send", lambda to, body="", media_url="", content_sid="", variables=None: sent.append((to, body, media_url)) or True)
+    monkeypatch.setattr(services, "transcribe", lambda audio, t: "Vouch V&O on Newbury to Alexandra Zaoui. Tell her to ask for Bona, she's my favorite.")
+    media_store = {}
+    monkeypatch.setattr(services, "download_media", lambda url: media_store[url])
+    monkeypatch.setattr(services, "find_place", lambda business, hint="": {
+        "name": "V&O Salon" if "v" in business.lower() else business, "address": "Newbury St, Boston, MA",
+        "area": "Back Bay", "city": "Boston", "category": "Hair salon",
+        "maps_url": "https://maps.google.com/?cid=123", "place_id": "place-vo" if "v" in business.lower() else "place-" + business,
+        "photo_name": "places/vo/photos/1"})
+
+    def fake_interpret(text, image_b64=None, image_type=None, known_contacts=()):
+        t = text.lower()
+        if "my recs" in t:
+            return {"intent": "my_recs"}
+        if "vouch" in t or "send" in t:
+            who = "Alexandra Zaoui" if "zaoui" in t else ("Alex" if "alex" in t else "Sam")
+            biz = "V&O" if "v&o" in t else "Neptune Oyster"
+            return {"intent": "send_rec", "recipient_name": who, "business_name": biz,
+                    "location_hint": "Newbury Street", "note": "Ask for Bona. She's my favorite."}
+        return {"intent": "chat", "chat_reply": "Tell me a place and who it's for. A voice note works too."}
+    monkeypatch.setattr(services, "interpret", fake_interpret)
+
+    from fastapi.testclient import TestClient
+    client = TestClient(main.app)
+
+    def msg(phone, name, body="", media=None, button=""):
+        data = {"From": "whatsapp:" + phone, "ProfileName": name, "Body": body, "NumMedia": str(len(media or []))}
+        for i, (url, ctype, content) in enumerate(media or []):
+            media_store[url] = content
+            data[f"MediaUrl{i}"] = url
+            data[f"MediaContentType{i}"] = ctype
+        if button:
+            data["ButtonText"] = button
+        r = client.post("/whatsapp", data=data)
+        assert r.status_code == 200
+
+    return type("Env", (), {"bot": bot, "db": db, "sent": sent, "msg": staticmethod(msg), "client": client})
+
+
+def last_to(env, phone):
+    return [b for (to, b, m) in env.sent if to == phone][-1]
+
+
+def test_full_flow(env):
+    env.msg(ALEX, "Alexandra Zaoui", "hi")  # Alexandra joins Vouch
+    assert "place and who" in last_to(env, ALEX)
+
+    # 1. Riya sends a voice note naming Alexandra Zaoui. She's on Vouch, so the network finds her.
+    env.msg(RIYA, "Riya Kumar", "", media=[("https://media/1", "audio/ogg", b"OggS...")])
+    to_alex = last_to(env, ALEX)
+    assert "*Riya vouched for V&O Salon*" in to_alex and "Ask for Bona" in to_alex and "https://vouch.test/r/" in to_alex
+    assert last_to(env, RIYA).startswith("Sent to Alexandra Zaoui ✓")
+    rec_id = to_alex.rsplit("/r/", 1)[1].strip()
+
+    # photo goes with the message
+    assert [m for (to, b, m) in env.sent if to == ALEX][-1] == f"https://vouch.test/photo/{rec_id}"
+
+    # 2. WhatsApp's link preview must not count as an open; Alexandra tapping it does.
+    r = env.client.get(f"/r/{rec_id}", headers={"user-agent": "WhatsApp/2.24"}, follow_redirects=False)
+    assert r.status_code == 302 and r.headers["location"] == "https://maps.google.com/?cid=123"
+    assert env.db.rec(rec_id)["opened_at"] in (None, "")
+    env.client.get(f"/r/{rec_id}", headers={"user-agent": "Mozilla/5.0 iPhone"}, follow_redirects=False)
+    assert last_to(env, RIYA) == "Alexandra opened your rec · V&O Salon"
+    n_before = len(env.sent)
+    env.client.get(f"/r/{rec_id}", headers={"user-agent": "Mozilla/5.0 iPhone"}, follow_redirects=False)
+    assert len(env.sent) == n_before  # only the first open notifies
+
+    # 3. Check-in isn't due yet; then it is.
+    assert env.bot.send_due_checkins() == 0
+    env.db.x("UPDATE recs SET checkin_due=? WHERE id=?", ("2000-01-01T00:00:00+00:00", rec_id))
+    assert env.bot.send_due_checkins() == 1
+    assert last_to(env, ALEX).startswith("Did you make it to V&O Salon?")
+    assert env.bot.send_due_checkins() == 0  # not sent twice
+
+    # 4. She taps "Yes, loved it".
+    env.msg(ALEX, "Alexandra Zaoui", "Yes, loved it", button="Yes, loved it")
+    assert last_to(env, ALEX) == "Love that. I’ll let Riya know."
+    assert last_to(env, RIYA) == "*Good call.*\nAlexandra went to V&O Salon and loved it.\nVerified recs: 1"
+
+
+def test_unknown_friend_share_contact_then_remembered(env):
+    env.msg(RIYA, "Riya Kumar", "vouch neptune oyster to sam")
+    assert last_to(env, RIYA) == "Which Sam? Share their contact once and I’ll remember."
+    vcard = b"BEGIN:VCARD\nVERSION:3.0\nFN:Sam Lee\nTEL;type=CELL:(617) 555-0133\nEND:VCARD"
+    env.msg(RIYA, "Riya Kumar", "", media=[("https://media/v1", "text/vcard", vcard)])
+    assert "Neptune Oyster" in last_to(env, SAM)
+    assert last_to(env, RIYA) == "Sent to Sam Lee ✓\nNeptune Oyster · “Ask for Bona. She's my favorite.”\nNext time, just say Sam."
+    env.msg(RIYA, "Riya Kumar", "send sam neptune oyster")
+    assert last_to(env, RIYA).startswith("Sent to Sam Lee ✓")
+
+
+def test_two_alexes(env):
+    env.db.add_contact(RIYA, "Alex Chen", ALEX)
+    env.db.add_contact(RIYA, "Alex Park", ALEX_PARK)
+    env.msg(RIYA, "Riya Kumar", "vouch v&o to alex")
+    assert last_to(env, RIYA) == "Which Alex?\n1 · Alex Chen\n2 · Alex Park"
+    env.msg(RIYA, "Riya Kumar", "2")
+    assert last_to(env, RIYA).startswith("Sent to Alex Park ✓")
+    assert "V&O Salon" in last_to(env, ALEX_PARK)
+
+
+def test_not_yet_then_rechecks(env):
+    env.db.add_contact(RIYA, "Sam Lee", SAM)
+    env.msg(RIYA, "Riya Kumar", "send sam neptune oyster")
+    rec_id = env.db.q1("SELECT id FROM recs")["id"]
+    env.db.x("UPDATE recs SET checkin_due='2000-01-01T00:00:00+00:00' WHERE id=?", (rec_id,))
+    env.bot.send_due_checkins()
+    env.msg(SAM, "Sam Lee", "3")
+    assert last_to(env, SAM) == "No rush. I’ll check back in a few days."
+    assert env.db.rec(rec_id)["answered_at"] in (None, "")
+    env.db.x("UPDATE recs SET checkin_due='2001-01-01T00:00:00+00:00' WHERE id=?", (rec_id,))
+    assert env.bot.send_due_checkins() == 1
+    env.msg(SAM, "Sam Lee", "2")
+    assert last_to(env, RIYA) == "Sam went to Neptune Oyster.\nVerified recs: 1"
+
+
+def test_pages(env):
+    env.msg(ALEX, "Alexandra Zaoui", "hi")
+    env.msg(RIYA, "Riya Kumar", "Vouch V&O on Newbury to Alexandra Zaoui")
+    rec_id = env.db.q1("SELECT id FROM recs")["id"]
+    env.db.x("UPDATE recs SET answer='loved', answered_at='x' WHERE id=?", (rec_id,))
+    env.msg(RIYA, "Riya Kumar", "my recs")
+    link = last_to(env, RIYA).split("\n")[-1]
+    token = link.rsplit("/me/", 1)[1]
+    page = env.client.get(f"/me/{token}").text
+    assert "V&amp;O Salon" in page and "Back Bay" in page and "Went: Alexandra" in page and "Share this list" in page
+    assert "/photo/" in page  # every row has a photo, so photos are shown
+    page = env.client.get(f"/me/{token}?cat=Hair").text
+    assert 'class="chip on"' in page
+    alex_token = env.db.user(ALEX)["token"]
+    rec_page = env.client.get(f"/me/{alex_token}/received").text
+    assert "V&amp;O Salon" in rec_page and 'aria-label="You went"' in rec_page and "Riya" in rec_page
+    public = env.client.get(f"/l/{token}?city=Boston&cat=Hair").text
+    assert "Boston hair" in public and "Vouched for by Riya" in public
+    assert env.client.get("/admin?key=secret").status_code == 200
+    assert env.client.get("/admin?key=nope").status_code == 403

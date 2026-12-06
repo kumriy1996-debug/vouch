@@ -1,0 +1,131 @@
+# Vouch: MVP brief
+
+Riya Kumar and Alexandra Zaoui · HBS Founder's Launch · December 2026
+
+## The idea in one line
+Word of mouth is the most trusted way people find places, and nobody can measure it. Vouch lets you send a friend a recommendation in one voice note, then confirms whether they went. Every rec becomes a **verified rec**.
+
+## What the MVP has to prove
+1. **People will vouch through Vouch** instead of just texting the name: do pilot users send a second and third rec?
+2. **Friends act on it**: what share of recs get opened, and what share turn into a visit?
+3. **The check-in works**: do friends answer "Did you make it?" (this is our verified-rec data).
+
+Pilot: about 20 HBS friends in Boston and New York, for 2–3 weeks in January. Numbers to watch: recs per sender per week, open rate, answer rate, verified rate. All of these are on `/admin`.
+
+---
+
+## The flow (this is the product)
+
+**1. Riya vouches by voice note or text, in her Vouch chat on WhatsApp**
+> 🎙 "Vouch V&O on Newbury to Alexandra Zaoui. Tell her to ask for Bona, she's my favorite."
+
+**2. Vouch sends it straight to Alexandra and confirms to Riya**
+To Alexandra (with the place's photo):
+> **Riya vouched for V&O Salon**
+> Hair salon · Back Bay
+>
+> "Ask for Bona. She's my favorite."
+>
+> Open in Google Maps: vouch.to/r/abc123
+
+To Riya:
+> Sent to Alexandra Zaoui ✓
+> V&O Salon · "Ask for Bona. She's my favorite."
+
+**3. Alexandra taps the link.** It opens the place in Google Maps (not our app). On the way through, we record the open, and Riya gets:
+> Alexandra opened your rec · V&O Salon
+
+**4. A few days later (default 72h), Vouch checks in with Alexandra**
+> Did you make it to V&O Salon?
+> [Yes, loved it] [Yes, it was fine] [Not yet]
+
+"Not yet" means we ask again later (at most twice).
+
+**5. Alexandra answers. Riya hears her rec worked**
+To Alexandra: "Love that. I'll let Riya know."
+To Riya:
+> **Good call.**
+> Alexandra went to V&O Salon and loved it.
+> Verified recs: 4
+
+**6. Riya's page.** She can text "my recs" any time to get a private link to her web page:
+- **Vouched**: every place she's recommended. Filter by city (tap the big title) and category (chips, plus a filter button for more). Each row shows the faces of friends who went. **Share this list** gives a public, read-only link like "Riya's New York restaurants".
+- **Received**: every rec friends sent her. Same filters, plus a filter by friend (top recommenders, then everyone). A black check seal means "you went" and a black dot means "new".
+
+### When Vouch needs one more thing
+- **Doesn't know who "Sam" is** → "Which Sam? Share their contact once and I'll remember." Riya shares the contact card (or types the number). From then on, "Sam" just works.
+- **Two Alexes** → "Which Alex? 1 · Alex Chen  2 · Alex Park". Reply 1 or 2.
+- **The person is already on Vouch** (the network): a full-name match ("Alexandra Zaoui") is found even if Riya never shared the contact.
+- **Missing a place or a person** → one short question ("Who's it for?").
+
+---
+
+## Design principles (apply to every word and pixel)
+1. **The chat is the product.** Vouch lives in WhatsApp. Web pages exist only when a list or a photo needs more room than a chat bubble, and they open from a link with nothing to install.
+2. **One idea per screen, one main action.** One black primary button at most; everything else is quiet grey text.
+3. **People's words, not ours.** The recommender's own words ("Ask for Bona. She's my favorite.") are the hero. Vouch's voice is short, calm and confident: "Sent to Alexandra." "Good call." No exclamation marks, no "I found…", no "Great choice!"
+4. **"Vouched" is the brand.** "Riya vouched for…" leads every rec. The check-mark seal is the only logo.
+5. **Real things, not decoration.** Real photos, real names, real neighborhoods. Never invent facts; leave a blank instead. Photos are shown for every row in a list or for none.
+6. **Black, white and grey.** Ink #111111, secondary grey #6E6E73, hairlines #E5E5EA, background #F5F5F7. No accent color, no gradients, no shadows beyond a hairline.
+7. **Typography does the work.** Inter (standing in for Apple's San Francisco), tight letter spacing on headlines, big sizes for what matters, 13–15px grey for everything else.
+8. **No AI tropes.** No sparkles, emoji, purple, glowing cards, mascots, "AI-powered" labels, or summary sentences like "6 restaurants · 9 friends went". The AI is invisible.
+9. **Fast by default, safe on request.** Act first ("Sent"), confirm quietly, fix by replying. No "Are you sure?"
+10. **Every rec closes the loop.** Sent → Opened → Went. Vouch asks, so tracking happens without anyone logging anything.
+
+Design reference: the Design canvas "Vouch: sending a rec" (screens 1–6) and the 46-second demo video. Stills are in `docs/design-reference/`.
+
+---
+
+## Scope
+
+**In the MVP**
+- WhatsApp chat: text and voice notes; photos are read too (e.g. a screenshot of a place)
+- Understanding the request with Claude (who, where, the tip)
+- Real place details from Google Places (name, neighborhood, Maps link, photo)
+- Sending to the friend, confirmation to the sender
+- Open tracking through the rec link → Google Maps
+- Check-ins with three answers; "Good call" and the verified count
+- Contacts memory, "which one?", network match on full name
+- Web pages: Vouched, Received, shareable list
+- `/admin` pilot dashboard
+
+**Not yet**
+- Group-chat workflow (someone asks in a group; Vouch hands you something to forward)
+- Rewards and anything for businesses (the business dashboard comes after the pilot)
+- Native app, Siri shortcut, iMessage
+- Undo (WhatsApp lets people delete their own message; we don't act on that yet)
+- Accounts and passwords. The web page is a secret link.
+
+---
+
+## WhatsApp rules that shape the build (important)
+- **The 24-hour window.** Vouch can send free-form messages to someone only within 24h of their last message to Vouch. Anything Vouch *starts* after that needs a **pre-approved template**. That covers: the rec to a friend who hasn't messaged Vouch recently, the check-in days later, and "opened / Good call" updates to the sender.
+- **Sandbox (free, for testing now):** everyone joins by texting a code, sessions expire after 3 days (they rejoin), and only Twilio's pre-made templates exist. That's fine for a small pilot where friends message Vouch regularly, but check-ins after 72h will fail for anyone who has gone quiet.
+- **Production:** register a WhatsApp Business sender in Twilio (Meta business verification), then create three templates in Twilio's Content Template Builder and put their SIDs in the env vars:
+  - `TWILIO_TEMPLATE_REC`: "{{1}} vouched for {{2}}. "{{3}}" " + a URL button to `/r/{{4}}` (+ the place photo as header if supported)
+  - `TWILIO_TEMPLATE_CHECKIN`: "Did you make it to {{1}}?" + quick replies *Yes, loved it* / *Yes, it was fine* / *Not yet*
+  - `TWILIO_TEMPLATE_UPDATE`: "{{1}}" (utility category; for opened / Good call)
+  - The code already switches to templates automatically outside the 24h window once these are set. **Confirm the exact variable layout once the templates are approved**: Meta may reword or reject some of them.
+- Quick-reply taps arrive as `ButtonText` / `ButtonPayload`; the code reads both, and typed answers ("1", "loved it", "not yet") work too.
+
+---
+
+## How the code is organised
+```
+app/main.py      web server: /whatsapp webhook, /r/<id> (open → Google Maps), /photo/<id>,
+                 /me/<token> pages, /l/<token> shared list, /admin, check-in timer
+app/bot.py       the conversation: understand → find person → send → opens → check-ins → answers
+app/services.py  outside world: Claude (understanding), Google Places, Twilio, speech-to-text
+app/pages.py     the web pages (plain server-rendered HTML + CSS, design principles applied)
+app/db.py        SQLite tables: users, contacts, recs, pending, messages, events
+tests/           full-flow tests with fake services (pytest -q)
+```
+Stack: Python, FastAPI, SQLite on a Railway volume, Anthropic API (Claude), Google Places API (New), Twilio WhatsApp, OpenAI speech-to-text for voice notes.
+
+## Next steps for the build (in order)
+1. Deploy (README.md), connect the sandbox, and run the whole flow with two real phones (Riya + Alexandra). Set `CHECKIN_DELAY_HOURS=0.02` to see check-ins within about a minute.
+2. Check Google Places results on 15–20 real places from the pilot group. In particular, is the neighborhood ("Back Bay") right? Adjust `find_place` if not.
+3. Make the WhatsApp link preview for `/r/<id>` look like a Vouch card (serve a tiny page with Open Graph tags and an instant redirect for people), so the friend sees the photo and "Riya vouched for…" even before tapping.
+4. Apply for the WhatsApp Business sender and templates (start immediately; approval can take days).
+5. Pilot polish: a welcome message on first contact, "stop" to opt out, a weekly "your recs this week" note to senders.
+6. Known edge case: if someone has both an open check-in and a "which Alex? 1/2" question, a reply of "1" answers the check-in first.

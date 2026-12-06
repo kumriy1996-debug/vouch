@@ -1,0 +1,169 @@
+"""Everything that talks to the outside world: Claude, Google Places, Twilio, speech-to-text.
+
+Each function is small and swappable, and tests replace them with fakes.
+"""
+
+import base64
+import logging
+import os
+from urllib.parse import quote_plus
+
+import httpx
+
+log = logging.getLogger("vouch")
+
+ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "")
+CLAUDE_MODEL = os.environ.get("CLAUDE_MODEL", "claude-sonnet-5-5")
+GOOGLE_MAPS_API_KEY = os.environ.get("GOOGLE_MAPS_API_KEY", "")
+OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "")
+TWILIO_ACCOUNT_SID = os.environ.get("TWILIO_ACCOUNT_SID", "")
+TWILIO_AUTH_TOKEN = os.environ.get("TWILIO_AUTH_TOKEN", "")
+TWILIO_WHATSAPP_FROM = os.environ.get("TWILIO_WHATSAPP_FROM", "whatsapp:+14155238886")
+
+
+# ---------------------------------------------------------------- Claude: understand the message
+
+INTERPRET_TOOL = {
+    "name": "interpret",
+    "description": "Say what the user wants.",
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "intent": {"type": "string", "enum": ["send_rec", "my_recs", "chat"],
+                       "description": "send_rec: they want Vouch to send a place to someone. my_recs: they want to see their recs/list/page. chat: anything else."},
+            "recipient_name": {"type": "string", "description": "Who the rec is for, exactly as they said it (e.g. 'Alexandra Zaoui' or 'Alex')."},
+            "business_name": {"type": "string", "description": "The place, cleaned up (e.g. 'V&O Salon' for 'vno', 'v and o')."},
+            "location_hint": {"type": "string", "description": "Street, neighborhood or city they mentioned, e.g. 'Newbury Street, Boston'."},
+            "note": {"type": "string", "description": "Their tip/reason for the friend, rewritten as 1-2 short sentences addressed to the friend, in the sender's voice. 'tell her to ask for bona she's my favorite' -> 'Ask for Bona. She's my favorite.' Empty if none."},
+            "chat_reply": {"type": "string", "description": "For chat/unclear messages only: a short, calm reply in Vouch's voice (no exclamation marks, no emoji)."},
+        },
+        "required": ["intent"],
+    },
+}
+
+INTERPRET_SYSTEM = """You read WhatsApp messages (and voice-note transcripts) sent to Vouch.
+Vouch sends a person's recommendation of a place to a friend, then checks later whether the friend went.
+Typical message: "Vouch V&O on Newbury to Alexandra Zaoui. Tell her to ask for Bona, she's my favorite."
+Only use send_rec when both a place and a person are named. If something is missing, use chat and ask for just that, in one short line (e.g. "Who's it for?").
+Vouch's voice: short, calm, confident. Never "Great choice!", never "I found...", no exclamation marks, no emoji.
+For a greeting or "how does this work": "Tell me a place and who it's for. A voice note works too." """
+
+
+def interpret(text, image_b64=None, image_type=None, known_contacts=()):
+    import anthropic
+
+    client = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY)
+    content = []
+    if image_b64:
+        content.append({"type": "image", "source": {"type": "base64", "media_type": image_type, "data": image_b64}})
+    content.append({"type": "text", "text": text or "(no text)"})
+    system = INTERPRET_SYSTEM + ("\nPeople this user has sent recs to before: " + ", ".join(known_contacts) if known_contacts else "")
+    resp = client.messages.create(
+        model=CLAUDE_MODEL, max_tokens=600, system=system,
+        tools=[INTERPRET_TOOL], tool_choice={"type": "tool", "name": "interpret"},
+        messages=[{"role": "user", "content": content}],
+    )
+    for block in resp.content:
+        if block.type == "tool_use":
+            return dict(block.input)
+    return {"intent": "chat", "chat_reply": "Tell me a place and who it's for."}
+
+
+# ---------------------------------------------------------------- Google Places: the real place
+
+def find_place(business, location_hint=""):
+    """Returns name, address, area, city, category, Google Maps link and a photo reference.
+    Without a Google key it falls back to a Maps search link, which still works for the friend."""
+    query = f"{business} {location_hint}".strip()
+    fallback = {"name": business, "address": "", "area": location_hint, "city": "", "category": "",
+                "maps_url": "https://www.google.com/maps/search/?api=1&query=" + quote_plus(query),
+                "place_id": "", "photo_name": ""}
+    if not GOOGLE_MAPS_API_KEY:
+        return fallback
+    try:
+        r = httpx.post(
+            "https://places.googleapis.com/v1/places:searchText",
+            headers={"X-Goog-Api-Key": GOOGLE_MAPS_API_KEY,
+                     "X-Goog-FieldMask": "places.id,places.displayName,places.formattedAddress,places.googleMapsUri,"
+                                         "places.primaryTypeDisplayName,places.addressComponents,places.photos"},
+            json={"textQuery": query, "maxResultCount": 1}, timeout=15,
+        )
+        r.raise_for_status()
+        places = r.json().get("places") or []
+        if not places:
+            return fallback
+        p = places[0]
+        comps = {t: c.get("shortText") or c.get("longText") for c in p.get("addressComponents", []) for t in c.get("types", [])}
+        area = comps.get("neighborhood") or comps.get("sublocality_level_1") or comps.get("sublocality") or comps.get("route") or ""
+        return {
+            "name": (p.get("displayName") or {}).get("text") or business,
+            "address": p.get("formattedAddress", ""),
+            "area": area,
+            "city": comps.get("locality") or comps.get("postal_town") or "",
+            "category": (p.get("primaryTypeDisplayName") or {}).get("text", ""),
+            "maps_url": p.get("googleMapsUri") or fallback["maps_url"],
+            "place_id": p.get("id", ""),
+            "photo_name": (p.get("photos") or [{}])[0].get("name", ""),
+        }
+    except Exception:
+        log.exception("Places lookup failed for %r", query)
+        return fallback
+
+
+def photo_url(photo_name, width=800):
+    """Turns a Places photo reference into a short-lived image URL."""
+    if not (GOOGLE_MAPS_API_KEY and photo_name):
+        return ""
+    r = httpx.get(f"https://places.googleapis.com/v1/{photo_name}/media",
+                  params={"maxWidthPx": width, "skipHttpRedirect": "true", "key": GOOGLE_MAPS_API_KEY}, timeout=15)
+    r.raise_for_status()
+    return r.json().get("photoUri", "")
+
+
+# ---------------------------------------------------------------- Twilio WhatsApp
+
+def send(to_phone, body="", media_url="", content_sid="", variables=None):
+    """Send a WhatsApp message. With content_sid it sends an approved template (needed outside
+    WhatsApp's 24-hour window); otherwise a normal free-form message."""
+    import json
+
+    to = "whatsapp:" + to_phone if not to_phone.startswith("whatsapp:") else to_phone
+    if not (TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN):
+        log.info("[would send to %s] %s %s", to, content_sid or "", body)
+        return True
+    data = {"From": TWILIO_WHATSAPP_FROM, "To": to}
+    if content_sid:
+        data["ContentSid"] = content_sid
+        data["ContentVariables"] = json.dumps(variables or {})
+    else:
+        data["Body"] = body[:1500]
+        if media_url:
+            data["MediaUrl"] = media_url
+    r = httpx.post(f"https://api.twilio.com/2010-04-01/Accounts/{TWILIO_ACCOUNT_SID}/Messages.json",
+                   data=data, auth=(TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN), timeout=30)
+    if r.status_code >= 300:
+        log.error("Twilio send to %s failed %s: %s", to, r.status_code, r.text[:400])
+        return False
+    return True
+
+
+def download_media(url):
+    r = httpx.get(url, auth=(TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN), follow_redirects=True, timeout=60)
+    r.raise_for_status()
+    return r.content
+
+
+def transcribe(audio, content_type):
+    """Voice note -> text. Uses OpenAI's speech-to-text; returns None if no key is set."""
+    if not OPENAI_API_KEY:
+        return None
+    ext = "ogg" if "ogg" in content_type else content_type.split("/")[-1]
+    r = httpx.post("https://api.openai.com/v1/audio/transcriptions",
+                   headers={"Authorization": f"Bearer {OPENAI_API_KEY}"},
+                   files={"file": (f"note.{ext}", audio, content_type)}, data={"model": "whisper-1"}, timeout=120)
+    r.raise_for_status()
+    return r.json().get("text", "").strip()
+
+
+def b64(data):
+    return base64.b64encode(data).decode()
