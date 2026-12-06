@@ -57,6 +57,8 @@ def notify(phone, text):
 
 
 def normalize_phone(raw):
+    if (raw or "").strip().startswith("tg:"):  # a Telegram user id
+        return raw.strip()
     digits = re.sub(r"[^\d+]", "", raw or "")
     if digits.startswith("+"):
         return digits
@@ -190,7 +192,7 @@ def send_rec(sender, recipient, request, first_time=False):
     db.log_message(recipient["phone"], "out", body)
 
     if not ok:
-        return say(sender["phone"], f"I couldn’t reach {recipient['name']} on WhatsApp. "
+        return say(sender["phone"], f"I couldn’t reach {recipient['name']}. "
                                     f"If they haven’t joined Vouch yet, send them this to open it: {rec_link(rec_id)}")
     tail = f"\nNext time, just say {first(recipient['name'])}." if first_time else ""
     say(sender["phone"], f"Sent to {recipient['name']} ✓\n{place['name']}" + (f" · “{note}”" if note else "") + tail)
@@ -214,7 +216,7 @@ def send_due_checkins():
         if TEMPLATE_CHECKIN and not db.in_reply_window(r["recipient"]):
             services.send(r["recipient"], content_sid=TEMPLATE_CHECKIN, variables={"1": r["business"]})
         else:
-            services.send(r["recipient"], text)
+            services.send(r["recipient"], text, quick_replies=["Yes, loved it", "Yes, it was fine", "Not yet"])
         db.log_message(r["recipient"], "out", text)
         db.x("UPDATE recs SET checkin_sent_at=?, checkin_count=checkin_count+1 WHERE id=?", (db.iso(), r["id"]))
     return len(due)

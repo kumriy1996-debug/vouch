@@ -29,6 +29,24 @@ META_APP_SECRET = os.environ.get("META_APP_SECRET", "")      # checks that webho
 META_VERIFY_TOKEN = os.environ.get("META_VERIFY_TOKEN", "")  # any phrase; type the same one in Meta's webhook setup
 META_GRAPH_VERSION = os.environ.get("META_GRAPH_VERSION", "v24.0")
 META_TEMPLATE_LANG = os.environ.get("META_TEMPLATE_LANG", "en_US")
+# Telegram bot (from @BotFather). People on Telegram are stored with "tg:<chat id>" in place of a phone number.
+TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
+TG = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}"
+
+
+def telegram_secret():
+    """A secret derived from the bot token; Telegram sends it back on every webhook so we know it's real."""
+    import hashlib
+    return hashlib.sha256(("vouch:" + TELEGRAM_BOT_TOKEN).encode()).hexdigest()[:48]
+
+
+def telegram_set_webhook(url):
+    r = httpx.post(f"{TG}/setWebhook", json={"url": url, "secret_token": telegram_secret(),
+                                              "allowed_updates": ["message"]}, timeout=30)
+    log.info("Telegram setWebhook: %s %s", r.status_code, r.text[:200])
+    return r.status_code < 300
+
+
 TEST_PREFIX = "+1555010"  # pretend phones used by the /try test page (555-01xx numbers are never real)
 USE_META = bool(META_ACCESS_TOKEN and META_PHONE_NUMBER_ID)
 GRAPH = f"https://graph.facebook.com/{META_GRAPH_VERSION}"
@@ -139,7 +157,7 @@ def photo_url(photo_name, width=800):
 
 # ---------------------------------------------------------------- Twilio WhatsApp
 
-def send(to_phone, body="", media_url="", content_sid="", variables=None):
+def send(to_phone, body="", media_url="", content_sid="", variables=None, quick_replies=None):
     """Send a WhatsApp message. With content_sid it sends an approved template (needed outside
     WhatsApp's 24-hour window); otherwise a normal free-form message.
     With Meta, content_sid is the template's name and variables fill its body in order."""
@@ -147,6 +165,8 @@ def send(to_phone, body="", media_url="", content_sid="", variables=None):
 
     if to_phone.startswith(TEST_PREFIX):  # a pretend phone on the /try test page: the message is already logged
         return True
+    if to_phone.startswith("tg:"):
+        return _send_telegram(to_phone[3:], body, media_url, quick_replies)
     if USE_META:
         return _send_meta(to_phone, body, media_url, content_sid, variables)
 
@@ -166,6 +186,27 @@ def send(to_phone, body="", media_url="", content_sid="", variables=None):
                    data=data, auth=(TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN), timeout=30)
     if r.status_code >= 300:
         log.error("Twilio send to %s failed %s: %s", to, r.status_code, r.text[:400])
+        return False
+    return True
+
+
+def _send_telegram(chat_id, body, media_url="", quick_replies=None):
+    import html
+    import re
+
+    text = re.sub(r"\*(.+?)\*", r"<b>\1</b>", html.escape(body))  # WhatsApp-style *bold* -> Telegram HTML
+    msg = {"chat_id": chat_id, "parse_mode": "HTML"}
+    if quick_replies:
+        msg["reply_markup"] = {"keyboard": [[{"text": q}] for q in quick_replies],
+                               "one_time_keyboard": True, "resize_keyboard": True}
+    if media_url:
+        r = httpx.post(f"{TG}/sendPhoto", json={**msg, "photo": media_url, "caption": text[:1024]}, timeout=30)
+        if r.status_code < 300:
+            return True
+        log.warning("Telegram photo failed, sending text only: %s", r.text[:200])
+    r = httpx.post(f"{TG}/sendMessage", json={**msg, "text": text[:4096]}, timeout=30)
+    if r.status_code >= 300:
+        log.error("Telegram send to %s failed %s: %s", chat_id, r.status_code, r.text[:400])
         return False
     return True
 
@@ -190,6 +231,13 @@ def _send_meta(to_phone, body="", media_url="", template="", variables=None):
 
 
 def download_media(url):
+    if url.startswith("tg:"):  # Telegram gives a file id; ask where the file is, then fetch it
+        info = httpx.get(f"{TG}/getFile", params={"file_id": url[3:]}, timeout=30)
+        info.raise_for_status()
+        path = info.json()["result"]["file_path"]
+        r = httpx.get(f"https://api.telegram.org/file/bot{TELEGRAM_BOT_TOKEN}/{path}", timeout=60)
+        r.raise_for_status()
+        return r.content
     if url.startswith("meta:"):  # Meta gives a media id; look up its short-lived URL, then fetch it
         auth = {"Authorization": f"Bearer {META_ACCESS_TOKEN}"}
         info = httpx.get(f"{GRAPH}/{url[5:]}", headers=auth, timeout=30)

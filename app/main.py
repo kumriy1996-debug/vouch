@@ -26,6 +26,11 @@ CHECKIN_POLL_SECONDS = int(os.environ.get("CHECKIN_POLL_SECONDS", "300"))
 @asynccontextmanager
 async def lifespan(app):
     db.init()
+    if services.TELEGRAM_BOT_TOKEN:
+        try:
+            await asyncio.to_thread(services.telegram_set_webhook, f"{PUBLIC_BASE_URL}/telegram")
+        except Exception:
+            log.exception("could not register the Telegram webhook")
     task = asyncio.create_task(checkin_loop()) if CHECKIN_POLL_SECONDS > 0 else None
     yield
     if task:
@@ -121,6 +126,42 @@ async def whatsapp(request: Request, background: BackgroundTasks):
     background.add_task(bot.handle, phone, params.get("ProfileName", ""), params.get("Body", ""), media,
                         params.get("ButtonText", "") or params.get("ButtonPayload", ""))
     return Response("<Response></Response>", media_type="application/xml")
+
+
+def telegram_message(update):
+    """Turns a Telegram update into (phone, name, body, media, button), or None to ignore it."""
+    m = update.get("message") or {}
+    chat = m.get("chat") or {}
+    if chat.get("type") != "private":
+        return None
+    sender = m.get("from") or {}
+    name = " ".join(x for x in (sender.get("first_name"), sender.get("last_name")) if x)
+    body, media = m.get("text") or m.get("caption") or "", []
+    if body.startswith("/start"):
+        body = "hi"
+    for kind in ("voice", "audio"):
+        if m.get(kind):
+            media.append({"url": "tg:" + m[kind]["file_id"], "type": m[kind].get("mime_type") or "audio/ogg"})
+    if m.get("photo"):
+        media.append({"url": "tg:" + m["photo"][-1]["file_id"], "type": "image/jpeg"})
+    c = m.get("contact")
+    if c:
+        cname = " ".join(x for x in (c.get("first_name"), c.get("last_name")) if x)
+        tel = f"tg:{c['user_id']}" if c.get("user_id") else c.get("phone_number", "")
+        media.append({"type": "text/vcard", "data": f"BEGIN:VCARD\nFN:{cname}\nTEL:{tel}\nEND:VCARD"})
+    if not (body or media):
+        return None
+    return (f"tg:{chat['id']}", name, body, media, "")
+
+
+@app.post("/telegram")
+async def telegram(request: Request, background: BackgroundTasks):
+    if not services.TELEGRAM_BOT_TOKEN or request.headers.get("X-Telegram-Bot-Api-Secret-Token") != services.telegram_secret():
+        raise HTTPException(403)
+    args = telegram_message(await request.json())
+    if args:
+        background.add_task(bot.handle, *args)
+    return {"ok": True}
 
 
 BOTS = ("whatsapp", "facebookexternalhit", "bot", "crawler", "preview", "slack", "telegram", "twitter", "discord", "applebot")

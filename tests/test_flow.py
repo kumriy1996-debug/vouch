@@ -29,10 +29,10 @@ def env(monkeypatch):
     db.init()
 
     sent = []
-    monkeypatch.setattr(services, "send", lambda to, body="", media_url="", content_sid="", variables=None: sent.append((to, body, media_url)) or True)
+    monkeypatch.setattr(services, "send", lambda to, body="", media_url="", content_sid="", variables=None, quick_replies=None: sent.append((to, body, media_url)) or True)
     monkeypatch.setattr(services, "transcribe", lambda audio, t: "Vouch V&O on Newbury to Alexandra Zaoui. Tell her to ask for Bona, she's my favorite.")
     media_store = {}
-    monkeypatch.setattr(services, "download_media", lambda url: media_store[url])
+    monkeypatch.setattr(services, "download_media", lambda url: media_store.get(url, b"audio"))
     monkeypatch.setattr(services, "find_place", lambda business, hint="": {
         "name": "V&O Salon" if "v" in business.lower() else business, "address": "Newbury St, Boston, MA",
         "area": "Back Bay", "city": "Boston", "category": "Hair salon",
@@ -220,3 +220,34 @@ def test_meta_send_format(monkeypatch):
     assert calls[0] == {"messaging_product": "whatsapp", "to": "16175550111", "type": "text", "text": {"body": "hello", "preview_url": True}}
     assert calls[1]["image"] == {"link": "https://x/photo/1", "caption": "caption"}
     assert calls[2]["template"]["name"] == "vouch_checkin" and calls[2]["template"]["components"][0]["parameters"] == [{"type": "text", "text": "V&O Salon"}]
+
+
+def test_telegram(env, monkeypatch):
+    from app import services
+    monkeypatch.setattr(services, "TELEGRAM_BOT_TOKEN", "123:abc")
+    hdr = {"X-Telegram-Bot-Api-Secret-Token": services.telegram_secret()}
+
+    def tg(chat_id, first, last, **msg):
+        return {"message": {"chat": {"id": chat_id, "type": "private"}, "from": {"first_name": first, "last_name": last}, **msg}}
+    assert env.client.post("/telegram", json=tg(1, "A", "B", text="hi")).status_code == 403  # no secret
+    env.client.post("/telegram", json=tg(222, "Alexandra", "Zaoui", text="/start"), headers=hdr)
+    assert "place and who" in last_to(env, "tg:222")
+    env.client.post("/telegram", json=tg(111, "Riya", "Kumar", voice={"file_id": "v1", "mime_type": "audio/ogg"}), headers=hdr)
+    # voice note -> transcribed -> sent to Alexandra by full-name match
+    assert "*Riya vouched for V&O Salon*" in last_to(env, "tg:222")
+    assert last_to(env, "tg:111").startswith("Sent to Alexandra Zaoui ✓")
+    # shared Telegram contact goes straight to that person's chat
+    env.client.post("/telegram", json=tg(111, "Riya", "Kumar", text="vouch neptune oyster to sam"), headers=hdr)
+    env.client.post("/telegram", json=tg(111, "Riya", "Kumar", contact={"first_name": "Sam", "last_name": "Lee", "phone_number": "+16175550133", "user_id": 333}), headers=hdr)
+    assert "Neptune Oyster" in last_to(env, "tg:333")
+    assert env.db.in_reply_window("tg:999")  # no 24-hour rule on Telegram
+
+
+def test_telegram_send_format(monkeypatch):
+    from app import services
+    calls = []
+    monkeypatch.setattr(services.httpx, "post", lambda url, json=None, timeout=None: calls.append((url, json)) or type("R", (), {"status_code": 200})())
+    services.send("tg:42", "*Good call.*\nA & B", quick_replies=["Yes, loved it"])
+    url, body = calls[0]
+    assert url.endswith("/sendMessage") and body["chat_id"] == "42" and body["text"] == "<b>Good call.</b>\nA &amp; B"
+    assert body["reply_markup"]["keyboard"] == [[{"text": "Yes, loved it"}]]

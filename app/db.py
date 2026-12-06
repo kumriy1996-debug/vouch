@@ -101,6 +101,8 @@ def user_by_token(token):
 
 
 def in_reply_window(phone):
+    if phone.startswith("tg:"):  # Telegram has no 24-hour rule
+        return True
     u = user(phone)
     if not u or not u["last_inbound_at"]:
         return False
