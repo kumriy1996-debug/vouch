@@ -110,6 +110,22 @@ Design reference: the Design canvas "Vouch: sending a rec" (screens 1–6) and t
 
 ---
 
+## The Vouch app (Home Screen web app, no WhatsApp needed)
+A stopgap until WhatsApp is approved, and a way to test with real friends on any phone. Open `<PUBLIC_BASE_URL>/app`, type your first name, then in Safari tap Share → Add to Home Screen (Chrome on Android offers "Install app"). It looks like the Vouch chat in the mockups:
+1. You type or record "V&O on Newbury for Alexandra, ask for Bona". Vouch shows the rec card exactly as Alexandra will see it, with one button: **Send to Alexandra**.
+2. That button opens the phone's share sheet. You pick iMessage, WhatsApp or anything else, so the rec arrives as a normal text from you with a link (`/r/<id>`) and a preview ("Riya vouched for V&O Salon").
+3. Alexandra taps the link and sees the card (Open in Google Maps) and the check-in right under it. She doesn't install anything.
+4. Your Vouch chat shows "Sent to Alexandra Zaoui", "Alexandra opened your rec" and "Good call." with your verified count. If she opened it but hasn't answered after `CHECKIN_DELAY_HOURS`, a quiet **Ask Alexandra if they went** button re-shares the link.
+Your chat lives at a secret link (`/app/u/<token>`), like the "my recs" page; the avatar opens your Vouched page. Limits: Vouch can't message Alexandra on its own, and there are no push notifications yet (the chat updates when you open it).
+
+App copy (same voice as the chat):
+- Start: "Vouch" / "Tell Vouch where, who it’s for, and why. That’s it." / "Your first name" / **Continue**
+- Input placeholder: "Who’s it for, and what’s the rec?"
+- Card button: "Send to Alexandra"; after sharing: "Sent to Alexandra Zaoui"
+- Install hint (iPhone, in Safari only): "Add Vouch to your Home Screen: tap Share, then Add to Home Screen."
+- Friend page: "Did you make it to V&O Salon?" [Yes, loved it] [Yes, it was fine] [Not yet] → "Love that. I’ll let Riya know." / "Thanks. I’ll let Riya know." / "No rush. Come back to this link when you’ve been." Footer: "Vouch for a place yourself · Get Vouch"
+- Riya's chat: "Alexandra opened your rec · V&O Salon", "Alexandra hasn’t been yet · V&O Salon", "Ask Alexandra if they went", and the Good call card ("Verified recs / Friends who went because of you").
+
 ## Testing without WhatsApp: `/try`
 `/try?key=<ADMIN_KEY>` is a private page with three pretend phones (Riya, Alexandra, Sam) side by side. What you type runs through the real backend (Claude, Google Places, open tracking, check-ins, "Good call"), and Vouch's replies appear in the right column instead of going over WhatsApp. "Start over" wipes only the pretend phones' data. Voice notes and contact cards can't be tested here; type a phone number when Vouch asks for a contact.
 
@@ -123,6 +139,7 @@ app/main.py      web server: /whatsapp webhook, /r/<id> (open → Google Maps), 
 app/bot.py       the conversation: understand → find person → send → opens → check-ins → answers
 app/services.py  outside world: Claude (understanding), Google Places, Twilio, speech-to-text
 app/tryout.py    the /try test chat page
+app/webapp.py    the Vouch app (/app): Home Screen web app, sends through your own share sheet
 app/pages.py     the web pages (plain server-rendered HTML + CSS, design principles applied)
 app/db.py        SQLite tables: users, contacts, recs, pending, messages, events
 tests/           full-flow tests with fake services (pytest -q)

@@ -23,7 +23,7 @@ def env(monkeypatch):
     monkeypatch.setenv("ADMIN_KEY", "secret")
     monkeypatch.setenv("CHECKIN_POLL_SECONDS", "0")
     monkeypatch.setenv("CHECKIN_DELAY_HOURS", "72")
-    for m in ["app", "app.db", "app.services", "app.bot", "app.pages", "app.tryout", "app.main"]:
+    for m in ["app", "app.db", "app.services", "app.bot", "app.pages", "app.tryout", "app.webapp", "app.main"]:
         sys.modules.pop(m, None)
     from app import bot, db, main, services
     db.init()
@@ -264,3 +264,50 @@ def test_vouch_to_yourself(env):
     env.bot.send_due_checkins()
     env.msg(RIYA, "Riya Kumar", "Yes, loved it", button="Yes, loved it")
     assert last_to(env, RIYA).startswith("*Good call.*")
+
+
+def test_app_send_by_share_sheet(env):
+    """The Home Screen app: tell Vouch, send the card yourself, the friend opens and answers, you see Good call."""
+    c = env.client
+    assert "Your first name" in c.get("/app").text
+    r = c.post("/app/start", data={"name": "Riya"}, follow_redirects=False)
+    assert r.status_code == 303
+    path = r.headers["location"]
+    token = path.rsplit("/", 1)[1]
+    assert "vouch=" + token in r.headers["set-cookie"]  # remembered on this phone
+    assert '"start_url": "' + path in c.get(path + "/manifest.json").text.replace('":"', '": "')
+    assert c.get("/app/icon-180.png").status_code == 200
+
+    c.post(path + "/say", data={"text": "Vouch V&O on Newbury to Alexandra Zaoui. Tell her to ask for Bona."})
+    rec = env.db.q1("SELECT * FROM recs")
+    assert rec["recipient"] == "" and rec["checkin_due"] == ""
+    log = c.get(path + "/log").text
+    assert "Send to Alexandra" in log and "Riya vouched for" in log
+    assert not env.sent  # nothing goes out over WhatsApp: Riya sends it herself
+
+    c.post(f"{path}/shared/{rec['id']}")
+    assert "Sent to Alexandra Zaoui" in c.get(path + "/log").text
+
+    # Alexandra taps the link Riya texted her: the rec card, not a redirect
+    page = c.get(f"/r/{rec['id']}", headers={"user-agent": "iPhone Safari"}, follow_redirects=False)
+    assert page.status_code == 200 and "Riya vouched for" in page.text and "Did you make it to V&amp;O Salon?" in page.text
+    assert 'og:title" content="Riya vouched for V&amp;O Salon' in page.text
+    assert "Alexandra opened your rec" in c.get(path + "/log").text
+    assert not env.sent
+
+    done = c.post(f"/r/{rec['id']}/went", data={"a": "loved"})
+    assert "Love that. I’ll let Riya know." in done.text
+    log = c.get(path + "/log").text
+    assert "Good call." in log and "Alexandra went to V&amp;O Salon and loved it." in log
+    assert "Riya" in c.get(f"/me/{token}").text  # the Vouched page works for app users too
+
+
+def test_app_asks_when_something_is_missing(env):
+    c = env.client
+    path = c.post("/app/start", data={"name": "Riya"}, follow_redirects=False).headers["location"]
+    c.post(path + "/say", data={"text": "hello"})
+    assert "Tell me a place and who it" in c.get(path + "/log").text
+    assert not env.db.q("SELECT * FROM recs")
+    c.post(path + "/say", files={"audio": ("note", b"x" * 2000, "audio/mp4")})  # voice note (fake transcript)
+    assert env.db.q1("SELECT * FROM recs")["recipient_name"] == "Alexandra Zaoui"
+    assert c.get("/app/u/nope").status_code == 404

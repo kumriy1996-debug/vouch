@@ -49,6 +49,8 @@ def say(phone, text):
 
 def notify(phone, text):
     """A message Vouch starts (opened / went). Outside the 24h window it needs the update template."""
+    if phone.startswith("app:"):  # app users see this in their Vouch chat instead
+        return
     if TEMPLATE_UPDATE and not db.in_reply_window(phone):
         services.send(phone, content_sid=TEMPLATE_UPDATE, variables={"1": text})
     else:

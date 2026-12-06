@@ -9,10 +9,10 @@ import logging
 import os
 from contextlib import asynccontextmanager
 
-from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
+from fastapi import BackgroundTasks, FastAPI, Form, HTTPException, Request
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 
-from . import bot, db, pages, services, tryout
+from . import bot, db, pages, services, tryout, webapp
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("vouch")
@@ -169,7 +169,8 @@ BOTS = ("whatsapp", "facebookexternalhit", "bot", "crawler", "preview", "slack",
 
 @app.get("/r/{rec_id}")
 def open_rec(rec_id: str, request: Request):
-    """The link in the friend's message. Records the open, then goes straight to Google Maps."""
+    """The link in the friend's message. Records the open, then goes straight to Google Maps.
+    Recs made in the Vouch app show the rec card instead (the friend got a plain link, not a chat card)."""
     r = db.rec(rec_id)
     if not r:
         raise HTTPException(404)
@@ -177,7 +178,20 @@ def open_rec(rec_id: str, request: Request):
     if not any(b in ua.lower() for b in BOTS):
         db.log_event(rec_id, "open", ua)
         bot.on_open(r)
+    if webapp.is_app_rec(r):
+        sender = db.user(r["sender"])
+        return HTMLResponse(webapp.friend_page(db.rec(rec_id), sender["name"] if sender else "", PUBLIC_BASE_URL))
     return RedirectResponse(r["maps_url"], status_code=302)
+
+
+@app.post("/r/{rec_id}/went", response_class=HTMLResponse)
+def rec_answer(rec_id: str, a: str = Form("")):
+    r = db.rec(rec_id)
+    if not r or not webapp.is_app_rec(r):
+        raise HTTPException(404)
+    webapp.answer(r, a)
+    sender = db.user(r["sender"])
+    return webapp.friend_page(db.rec(rec_id), sender["name"] if sender else "", PUBLIC_BASE_URL, just_answered=a)
 
 
 @app.get("/photo/{rec_id}")
@@ -268,6 +282,79 @@ def try_reset(key: str = ""):
     _key_ok(key)
     tryout.reset()
     return {"ok": True}
+
+
+# ---------------------------------------------------------------- the Vouch app (Home Screen web app)
+
+STATIC = os.path.join(os.path.dirname(__file__), "static")
+
+
+@app.get("/app", response_class=HTMLResponse)
+def app_start(request: Request):
+    u = webapp.user(request.cookies.get("vouch", ""))
+    if u:
+        return RedirectResponse(f"/app/u/{u['token']}", status_code=302)
+    return webapp.start_page()
+
+
+@app.post("/app/start")
+def app_start_post(name: str = Form("")):
+    if not name.strip():
+        return HTMLResponse(webapp.start_page("Add your first name."))
+    u = webapp.new_user(name)
+    resp = RedirectResponse(f"/app/u/{u['token']}", status_code=303)
+    resp.set_cookie("vouch", u["token"], max_age=60 * 60 * 24 * 365 * 2, httponly=True, samesite="lax", secure=PUBLIC_BASE_URL.startswith("https"))
+    return resp
+
+
+def _app_user(token):
+    return webapp.user(token) or _404()
+
+
+@app.get("/app/u/{token}", response_class=HTMLResponse)
+def app_chat(token: str):
+    return webapp.chat_page(_app_user(token), PUBLIC_BASE_URL)
+
+
+@app.get("/app/u/{token}/log", response_class=HTMLResponse)
+def app_log(token: str):
+    return webapp.timeline(_app_user(token), PUBLIC_BASE_URL)
+
+
+@app.post("/app/u/{token}/say")
+async def app_say(token: str, request: Request):
+    u = _app_user(token)
+    form = await request.form()
+    audio = form.get("audio")
+    if audio is not None and hasattr(audio, "read"):
+        data = await audio.read()
+        await asyncio.to_thread(webapp.handle_voice, u, data, audio.content_type or "audio/mp4")
+    else:
+        await asyncio.to_thread(webapp.handle, u, str(form.get("text", "")))
+    return {"ok": True}
+
+
+@app.post("/app/u/{token}/shared/{rec_id}")
+def app_shared(token: str, rec_id: str):
+    webapp.mark_shared(_app_user(token), rec_id)
+    return {"ok": True}
+
+
+@app.get("/app/u/{token}/manifest.json")
+def app_manifest(token: str):
+    return JSONResponse(webapp.manifest(_app_user(token)), media_type="application/manifest+json")
+
+
+@app.get("/app/sw.js")
+def app_sw():
+    return Response(webapp.SERVICE_WORKER, media_type="application/javascript")
+
+
+@app.get("/app/icon-{size}.png")
+def app_icon(size: int):
+    if size not in (180, 192, 512):
+        raise HTTPException(404)
+    return FileResponse(os.path.join(STATIC, f"icon-{size}.png"), media_type="image/png")
 
 
 @app.get("/")
