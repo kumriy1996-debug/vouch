@@ -4,6 +4,7 @@ Each function is small and swappable, and tests replace them with fakes.
 """
 
 import base64
+import json
 import logging
 import os
 from urllib.parse import quote_plus
@@ -59,6 +60,7 @@ Typical message: "Vouch V&O on Newbury to Alexandra Zaoui. Tell her to ask for B
 Only use send_rec when both a place and a person are named. If something is missing, use chat and ask for just that, in one short line (e.g. "Who's it for?").
 Vouch's voice: short, calm, confident. Never "Great choice!", never "I found...", no exclamation marks, no emoji.
 For a greeting or "how does this work": "Tell me a place and who it's for. A voice note works too." """
+INTERPRET_SYSTEM += "\nAnswer with the JSON object only. Use an empty string for any field that doesn't apply."
 
 
 def interpret(text, image_b64=None, image_type=None, known_contacts=()):
@@ -70,14 +72,17 @@ def interpret(text, image_b64=None, image_type=None, known_contacts=()):
         content.append({"type": "image", "source": {"type": "base64", "media_type": image_type, "data": image_b64}})
     content.append({"type": "text", "text": text or "(no text)"})
     system = INTERPRET_SYSTEM + ("\nPeople this user has sent recs to before: " + ", ".join(known_contacts) if known_contacts else "")
+    schema = dict(INTERPRET_TOOL["input_schema"])
+    schema["required"] = list(schema["properties"])  # structured outputs: every field present ("" when unused)
+    schema["additionalProperties"] = False
     resp = client.messages.create(
-        model=CLAUDE_MODEL, max_tokens=600, system=system,
-        tools=[INTERPRET_TOOL], tool_choice={"type": "tool", "name": "interpret"},
+        model=CLAUDE_MODEL, max_tokens=4000, system=system,
+        output_config={"effort": "low", "format": {"type": "json_schema", "schema": schema}},
         messages=[{"role": "user", "content": content}],
     )
     for block in resp.content:
-        if block.type == "tool_use":
-            return dict(block.input)
+        if block.type == "text":
+            return json.loads(block.text)
     return {"intent": "chat", "chat_reply": "Tell me a place and who it's for."}
 
 
