@@ -99,6 +99,13 @@ def was_shared(rec_id):
     return bool(db.q1("SELECT 1 FROM events WHERE rec_id=? AND kind='shared'", (rec_id,)))
 
 
+def claim(r, token):
+    """If the friend opening the link is on the Vouch app too, the rec shows in their Received list."""
+    me = user(token) if token else None
+    if me and not r["recipient"] and me["phone"] != r["sender"]:
+        db.x("UPDATE recs SET recipient=? WHERE id=? AND recipient=''", (me["phone"], r["id"]))
+
+
 def answer(r, choice):
     """The friend tapped an answer on the rec page."""
     if choice not in ANSWER_WORDS or (r["answer"] in ("loved", "fine")):
@@ -119,6 +126,7 @@ a{color:#111;text-decoration:none}button{font-family:inherit}
 .head b{font-size:16px;font-weight:600;flex-grow:1}
 .seal{width:36px;height:36px;border-radius:18px;background:#111;display:flex;align-items:center;justify-content:center;flex-shrink:0}
 .seal.s{width:20px;height:20px}
+.myrecs{font-size:14px;font-weight:500;color:#6E6E73;margin-right:4px}
 .av{width:32px;height:32px;border-radius:16px;background:#E8E4DE;font-size:13px;font-weight:600;display:flex;align-items:center;justify-content:center}
 .log{flex-grow:1;overflow-y:auto;padding:16px 14px 8px;display:flex;flex-direction:column;gap:8px}
 .log:before{content:"";flex-grow:1}
@@ -153,6 +161,7 @@ a{color:#111;text-decoration:none}button{font-family:inherit}
 .foot input{flex-grow:1;height:42px;border:1px solid #E5E5EA;background:#F5F5F7;border-radius:21px;padding:0 16px;font:15px Inter,-apple-system,sans-serif;color:#111;outline:none;min-width:0}
 .mic{width:44px;height:44px;border-radius:22px;border:none;background:#111;display:flex;align-items:center;justify-content:center;flex-shrink:0;cursor:pointer}
 .mic.rec{background:#6E6E73}
+.mic[hidden]{display:none}
 .hint{font-size:12px;color:#6E6E73;text-align:center;padding:8px 20px 0}
 .checkin{width:78%;max-width:320px;display:flex;flex-direction:column;gap:6px;align-self:flex-start}
 .checkin form{margin:0}
@@ -169,6 +178,7 @@ a{color:#111;text-decoration:none}button{font-family:inherit}
 
 CHECK = pages.CHECK
 MIC = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#FFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>'
+SEND = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#FFF" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/></svg>'
 PIN = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#FFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>'
 
 
@@ -254,13 +264,15 @@ def timeline(u, base_url):
 
 def chat_page(u, base_url):
     token = u["token"]
+    voice = bool(services.OPENAI_API_KEY)  # the mic shows only once speech-to-text is set up
     head = f'<link rel="manifest" href="/app/u/{e(token)}/manifest.json"><meta name="apple-mobile-web-app-capable" content="yes">' \
            f'<meta name="apple-mobile-web-app-title" content="Vouch"><meta name="apple-mobile-web-app-status-bar-style" content="default">'
     body = f"""<div class="app">
-<div class="head"><span class="seal">{CHECK}</span><b>Vouch</b><a class="av" href="/me/{e(token)}" aria-label="Your recs">{e((u["name"] or "?")[:1].upper())}</a></div>
+<div class="head"><span class="seal">{CHECK}</span><b>Vouch</b><a class="myrecs" href="/app/u/{e(token)}/recs">My recs</a><a class="av" href="/app/u/{e(token)}/recs" aria-label="My recs">{e((u["name"] or "?")[:1].upper())}</a></div>
 <div class="log" id="log">{timeline(u, base_url)}</div>
 <div class="foot"><form id="f"><input id="t" placeholder="{ASK}" autocomplete="off" enterkeyhint="send">
-<button type="button" class="mic" id="mic" aria-label="Voice note">{MIC}</button></form>
+<button type="submit" class="mic" id="send" aria-label="Send"{' hidden' if voice else ''}>{SEND}</button>
+{f'<button type="button" class="mic" id="mic" aria-label="Voice note">{MIC}</button>' if voice else ''}</form>
 <div class="hint" id="hint" hidden>Add Vouch to your Home Screen: tap Share, then Add to Home Screen.</div></div>
 </div>
 <script>
@@ -275,12 +287,13 @@ function bubble(cls,text){{var d=document.createElement('div');d.className=cls;d
 function post(body){{busy=true;var dots=bubble('vo typing','•••');
  return fetch('/app/u/'+T+'/say',{{method:'POST',body:body}}).finally(function(){{busy=false;dots.remove();refresh();}});}}
 document.getElementById('f').onsubmit=function(ev){{ev.preventDefault();var i=document.getElementById('t'),v=i.value.trim();if(!v)return;
- i.value='';bubble('me',v);var fd=new FormData();fd.append('text',v);post(fd);}};
+ i.value='';i.dispatchEvent(new Event('input'));bubble('me',v);var fd=new FormData();fd.append('text',v);post(fd);}};
 function share(s,btn){{var done=function(){{if(s.id)fetch('/app/u/'+T+'/shared/'+s.id,{{method:'POST'}}).then(refresh);}};
  if(navigator.share){{navigator.share({{text:s.text,url:s.url}}).then(done).catch(function(){{}});return;}}
  (navigator.clipboard?navigator.clipboard.writeText((s.text?s.text+' ':'')+s.url):Promise.resolve()).then(function(){{btn.textContent='Link copied';done();}});}}
-var rec=null,chunks=[],mic=document.getElementById('mic');
-mic.onclick=function(){{
+var rec=null,chunks=[],mic=document.getElementById('mic'),send=document.getElementById('send'),inp=document.getElementById('t');
+if(mic)inp.addEventListener('input',function(){{var has=inp.value.trim()!=='';send.hidden=!has;mic.hidden=has;}});
+if(mic)mic.onclick=function(){{
  if(rec){{rec.stop();return;}}
  if(!navigator.mediaDevices||!window.MediaRecorder){{document.getElementById('t').focus();return;}}
  navigator.mediaDevices.getUserMedia({{audio:true}}).then(function(st){{chunks=[];rec=new MediaRecorder(st);mic.classList.add('rec');

@@ -311,3 +311,26 @@ def test_app_asks_when_something_is_missing(env):
     c.post(path + "/say", files={"audio": ("note", b"x" * 2000, "audio/mp4")})  # voice note (fake transcript)
     assert env.db.q1("SELECT * FROM recs")["recipient_name"] == "Alexandra Zaoui"
     assert c.get("/app/u/nope").status_code == 404
+
+
+def test_app_sender_opening_own_link_is_not_an_open(env):
+    c = env.client
+    path = c.post("/app/start", data={"name": "Riya"}, follow_redirects=False).headers["location"]
+    token = path.rsplit("/", 1)[1]
+    c.post(path + "/say", data={"text": "Vouch V&O on Newbury to Alexandra Zaoui."})
+    rec = env.db.q1("SELECT * FROM recs")
+    c.post(f"{path}/shared/{rec['id']}")
+    # Riya taps her own link (her phone has the Vouch cookie): not counted
+    c.get(f"/r/{rec['id']}", headers={"user-agent": "iPhone Safari"}, cookies={"vouch": token})
+    c.post(f"/r/{rec['id']}/went", data={"a": "loved"}, cookies={"vouch": token})
+    r = env.db.rec(rec["id"])
+    assert not r["opened_at"] and not r["answer"]
+    # Simone, also on Vouch, opens it: counted, and it lands in her Received list
+    simone = c.post("/app/start", data={"name": "Simone"}, follow_redirects=False).headers["location"].rsplit("/", 1)[1]
+    c.get(f"/r/{rec['id']}", headers={"user-agent": "iPhone Safari"}, cookies={"vouch": simone})
+    assert env.db.rec(rec["id"])["opened_at"]
+    assert "V&amp;O Salon" in c.get(f"/app/u/{simone}/recs/received").text
+    page = c.get(f"/app/u/{token}/recs").text
+    assert "V&amp;O Salon" in page and f'href="/app/u/{token}"' in page  # My recs, with a way back to the chat
+    chat = c.get(path).text
+    assert 'id="send"' in chat and 'id="mic"' not in chat  # no voice key: a send button, no mic

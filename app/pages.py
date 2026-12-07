@@ -140,6 +140,7 @@ h1.list-title{margin:28px 20px 0;font-size:34px;font-weight:700;letter-spacing:-
 
 CHECK = '<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="#FFF" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5 6.5 12 13 4.5"/></svg>'
 CHEVRON = '<svg width="14" height="9" viewBox="0 0 14 9" fill="none" stroke="#111" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m1.5 1.5 5.5 5.5 5.5-5.5"/></svg>'
+BACK = '<svg width="10" height="17" viewBox="0 0 10 17" fill="none" stroke="#111" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="margin-right:6px"><path d="M8.5 1.5 1.5 8.5l7 7"/></svg>'
 SLIDERS = '<svg width="16" height="14" viewBox="0 0 16 14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M1 3h9M13 3h2M1 11h3M7 11h8"/><circle cx="11.5" cy="3" r="1.8"/><circle cx="5.5" cy="11" r="1.8"/></svg>'
 
 
@@ -192,23 +193,25 @@ function share(){{var u={share_url!r};
 </script>"""
 
 
-def header(u, active, verified):
+def header(u, active, verified, root=None, back=""):
     token = u["token"]
+    root = root or f"/me/{token}"
     n_v = db.q1("SELECT COUNT(DISTINCT COALESCE(NULLIF(place_id,''), lower(business))) n FROM recs WHERE sender=?", (u["phone"],))["n"]
     n_r = db.q1("SELECT COUNT(*) n FROM recs WHERE recipient=?", (u["phone"],))["n"]
     initial = e((u["name"] or "?")[0].upper())
-    return f"""<div class="top"><div class="brand"><div class="seal">{CHECK}</div>vouch</div>
+    brand = f'<a class="brand" href="{e(back)}" aria-label="Back to your Vouch chat">{BACK}' if back else '<div class="brand">'
+    return f"""<div class="top">{brand}<div class="seal">{CHECK}</div>vouch{'</a>' if back else '</div>'}
 <div class="me"><span><b>{verified}</b> verified</span><div class="av">{initial}</div></div></div>
-<nav class="seg"><a class="{'on' if active == 'v' else ''}" href="/me/{token}">Vouched · {n_v}</a><a class="{'on' if active == 'r' else ''}" href="/me/{token}/received">Received · {n_r}</a></nav>"""
+<nav class="seg"><a class="{'on' if active == 'v' else ''}" href="{e(root)}">Vouched · {n_v}</a><a class="{'on' if active == 'r' else ''}" href="{e(root)}/received">Received · {n_r}</a></nav>"""
 
 
 # ---------------------------------------------------------------- pages
 
-def vouched_page(u, base_url, city=None, cat="", show_all=False):
+def vouched_page(u, base_url, city=None, cat="", show_all=False, root=None, back=""):
     items = vouched_items(u["phone"])
     cities = cities_of(items)
     city = city if city in cities else cities[0]
-    base = f"/me/{u['token']}"
+    base = root or f"/me/{u['token']}"
     city_html, _ = filters_html(base, items, city, cat, show_all)
     shown = apply_filters(items, city, cat)
     use_photos = bool(shown) and all(i["photo"] for i in shown)
@@ -221,16 +224,16 @@ def vouched_page(u, base_url, city=None, cat="", show_all=False):
     if not shown:
         rows = '<div class="empty">Nothing vouched here yet.</div>'
     share_url = base_url + link(f"/l/{u['token']}", city="" if city == ALL_PLACES else city, cat=cat)
-    body = header(u, "v", db.verified_count(u["phone"])) + city_html + chips_html(base, items, city, cat, show_all) + \
+    body = header(u, "v", db.verified_count(u["phone"]), root, back) + city_html + chips_html(base, items, city, cat, show_all) + \
         f'<div class="list">{rows}</div>' + share_bar(share_url)
     return page(f"{first(u['name']) or 'Your'} vouches", body)
 
 
-def received_page(u, base_url, city=None, cat="", frm="", show_all=False):
+def received_page(u, base_url, city=None, cat="", frm="", show_all=False, root=None, back=""):
     items = received_items(u["phone"])
     cities = cities_of(items)
     city = city if city in cities else cities[0]
-    base = f"/me/{u['token']}/received"
+    base = (root or f"/me/{u['token']}") + "/received"
     city_html, _ = filters_html(base, items, city, cat, show_all, {"from": frm})
     # top recommenders, plus everyone
     counts = {}
@@ -247,7 +250,7 @@ def received_page(u, base_url, city=None, cat="", frm="", show_all=False):
         rows += f'<a class="row" href="/r/{e(i["rec_id"])}"><span>{tile(i, use_photos)}</span><div class="grow"><div class="name">{e(i["name"])}</div><div class="sub">{e(i["area"])}</div></div>{mark}</a>'
     if not shown:
         rows = '<div class="empty">No recs here yet.</div>'
-    body = header(u, "r", db.verified_count(u["phone"])) + city_html + f'<div class="people">{people}</div>' + \
+    body = header(u, "r", db.verified_count(u["phone"]), root, back) + city_html + f'<div class="people">{people}</div>' + \
         chips_html(base, items, city, cat, show_all, {"from": frm}) + f'<div class="list">{rows}</div>'
     return page("Recs for you", body)
 

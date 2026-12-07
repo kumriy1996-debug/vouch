@@ -175,21 +175,26 @@ def open_rec(rec_id: str, request: Request):
     if not r:
         raise HTTPException(404)
     ua = request.headers.get("user-agent", "")
-    if not any(b in ua.lower() for b in BOTS):
+    viewer = webapp.user(request.cookies.get("vouch", ""))
+    is_sender = bool(viewer and viewer["phone"] == r["sender"])  # you checking your own link isn't an open
+    if not any(b in ua.lower() for b in BOTS) and not is_sender:
         db.log_event(rec_id, "open", ua)
         bot.on_open(r)
     if webapp.is_app_rec(r):
+        webapp.claim(r, request.cookies.get("vouch", ""))  # a friend who also uses Vouch: it lands in their Received
         sender = db.user(r["sender"])
         return HTMLResponse(webapp.friend_page(db.rec(rec_id), sender["name"] if sender else "", PUBLIC_BASE_URL))
     return RedirectResponse(r["maps_url"], status_code=302)
 
 
 @app.post("/r/{rec_id}/went", response_class=HTMLResponse)
-def rec_answer(rec_id: str, a: str = Form("")):
+def rec_answer(rec_id: str, request: Request, a: str = Form("")):
     r = db.rec(rec_id)
     if not r or not webapp.is_app_rec(r):
         raise HTTPException(404)
-    webapp.answer(r, a)
+    viewer = webapp.user(request.cookies.get("vouch", ""))
+    if not (viewer and viewer["phone"] == r["sender"]):  # only the friend's answer counts
+        webapp.answer(r, a)
     sender = db.user(r["sender"])
     return webapp.friend_page(db.rec(rec_id), sender["name"] if sender else "", PUBLIC_BASE_URL, just_answered=a)
 
@@ -302,18 +307,35 @@ def app_start_post(name: str = Form("")):
     if not name.strip():
         return HTMLResponse(webapp.start_page("Add your first name."))
     u = webapp.new_user(name)
-    resp = RedirectResponse(f"/app/u/{u['token']}", status_code=303)
-    resp.set_cookie("vouch", u["token"], max_age=60 * 60 * 24 * 365 * 2, httponly=True, samesite="lax", secure=PUBLIC_BASE_URL.startswith("https"))
-    return resp
+    return _remember(RedirectResponse(f"/app/u/{u['token']}", status_code=303), u["token"])
 
 
 def _app_user(token):
     return webapp.user(token) or _404()
 
 
+def _remember(resp, token):
+    """Remembers who you are in this browser, so your own taps on your links don't count as opens."""
+    resp.set_cookie("vouch", token, max_age=60 * 60 * 24 * 365 * 2, httponly=True, samesite="lax", secure=PUBLIC_BASE_URL.startswith("https"))
+    return resp
+
+
 @app.get("/app/u/{token}", response_class=HTMLResponse)
 def app_chat(token: str):
-    return webapp.chat_page(_app_user(token), PUBLIC_BASE_URL)
+    return _remember(HTMLResponse(webapp.chat_page(_app_user(token), PUBLIC_BASE_URL)), token)
+
+
+@app.get("/app/u/{token}/recs", response_class=HTMLResponse)
+def app_recs(token: str, city: str = "", cat: str = "", all: str = ""):
+    u = _app_user(token)
+    return pages.vouched_page(u, PUBLIC_BASE_URL, city or None, cat, bool(all), root=f"/app/u/{token}/recs", back=f"/app/u/{token}")
+
+
+@app.get("/app/u/{token}/recs/received", response_class=HTMLResponse)
+def app_recs_received(token: str, request: Request, city: str = "", cat: str = "", all: str = ""):
+    u = _app_user(token)
+    return pages.received_page(u, PUBLIC_BASE_URL, city or None, cat, request.query_params.get("from", ""), bool(all),
+                               root=f"/app/u/{token}/recs", back=f"/app/u/{token}")
 
 
 @app.get("/app/u/{token}/log", response_class=HTMLResponse)
