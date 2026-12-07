@@ -119,9 +119,10 @@ def answer(r, choice):
 
 CSS = """
 *{box-sizing:border-box}html,body{margin:0;height:100%;overflow-x:hidden}
+body.chat{position:fixed;inset:0;overflow:hidden;overscroll-behavior:none}
 body{background:#F5F5F7;color:#111;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%}
 a{color:#111;text-decoration:none}button{font-family:inherit}
-.app{max-width:480px;margin:0 auto;height:100dvh;display:flex;flex-direction:column;background:#F5F5F7}
+.app{max-width:480px;margin:0 auto;height:100dvh;overflow:hidden;display:flex;flex-direction:column;background:#F5F5F7}
 .head{display:flex;align-items:center;gap:10px;padding:calc(env(safe-area-inset-top) + 12px) 16px 12px;background:#FFF;border-bottom:1px solid #E5E5EA}
 .head b{font-size:16px;font-weight:600;flex-grow:1}
 .seal{width:36px;height:36px;border-radius:18px;background:#111;display:flex;align-items:center;justify-content:center;flex-shrink:0}
@@ -157,6 +158,7 @@ a{color:#111;text-decoration:none}button{font-family:inherit}
 .good .n{display:flex;align-items:center;justify-content:space-between;border-top:1px solid #EFEFF2;padding:12px 18px;font-size:12px;color:#6E6E73;line-height:1.5}
 .good .n b{font-size:24px;color:#111;font-weight:700}
 .foot{background:#FFF;border-top:1px solid #E5E5EA;padding:10px 14px calc(env(safe-area-inset-bottom) + 10px)}
+.kb .foot{padding-bottom:10px}.kb .hint{display:none}
 .foot form{display:flex;gap:10px;align-items:center}
 .foot input{flex-grow:1;height:42px;border:1px solid #E5E5EA;background:#F5F5F7;border-radius:21px;padding:0 16px;font:16px Inter,-apple-system,sans-serif;color:#111;outline:none;min-width:0}
 .mic{width:44px;height:44px;border-radius:22px;border:none;background:#111;display:flex;align-items:center;justify-content:center;flex-shrink:0;cursor:pointer}
@@ -183,14 +185,14 @@ SEND = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#FFF
 PIN = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#FFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>'
 
 
-def shell(title, body, head_extra=""):
+def shell(title, body, head_extra="", body_class=""):
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>{e(title)}</title>{head_extra}
 <meta name="theme-color" content="#FFFFFF">
 <link rel="apple-touch-icon" href="/app/icon-180.png"><link rel="icon" href="/app/icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<style>{CSS}</style></head><body>{body}</body></html>"""
+<style>{CSS}</style></head><body class="{body_class}">{body}</body></html>"""
 
 
 def start_page(error=""):
@@ -306,10 +308,13 @@ if(mic)mic.onclick=function(){{
 var standalone=window.navigator.standalone||matchMedia('(display-mode: standalone)').matches;
 if(!standalone&&/iPhone|iPad/.test(navigator.userAgent))document.getElementById('hint').hidden=false;
 if('serviceWorker' in navigator)navigator.serviceWorker.register('/app/sw.js',{{scope:'/app/'}}).catch(function(){{}});
+var app=document.querySelector('.app'),vv=window.visualViewport,full=0;
+function fit(){{if(!vv)return;app.style.height=vv.height+'px';full=Math.max(full,vv.height);document.body.classList.toggle('kb',vv.height<full-120);window.scrollTo(0,0);down();setTimeout(down,60);}}
+if(vv){{window.addEventListener('orientationchange',function(){{full=0}});vv.addEventListener('resize',fit);vv.addEventListener('scroll',function(){{window.scrollTo(0,0)}});fit();}}
 log.dataset.h=log.innerHTML;times();down();setInterval(refresh,8000);
 document.addEventListener('visibilitychange',function(){{if(!document.hidden)refresh();}});
 </script>"""
-    return shell("Vouch", body, head)
+    return shell("Vouch", body, head, "chat")
 
 
 def friend_page(r, sender_name, base_url, just_answered="", known=False):
