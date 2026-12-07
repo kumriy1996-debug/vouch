@@ -129,8 +129,9 @@ a{color:#111;text-decoration:none}button{font-family:inherit}
 .seal.s{width:20px;height:20px}
 .myrecs{font-size:14px;font-weight:500;color:#6E6E73;margin-right:4px}
 .av{width:32px;height:32px;border-radius:16px;background:#E8E4DE;font-size:13px;font-weight:600;display:flex;align-items:center;justify-content:center}
-.log{flex-grow:1;overflow-y:auto;overflow-x:hidden;padding:16px 14px 8px;display:flex;flex-direction:column;gap:8px}
+.log{flex:1 1 0;min-height:0;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:16px 14px 8px;display:flex;flex-direction:column;gap:8px}
 .log:before{content:"";flex-grow:1}
+.log>*{flex-shrink:0}
 .when{align-self:center;font-size:12px;color:#6E6E73;margin:8px 0 2px}
 .me{align-self:flex-end;max-width:80%;background:#111;color:#FFF;border-radius:18px;padding:10px 14px;font-size:15px;line-height:1.4;white-space:pre-wrap}
 .vo{align-self:flex-start;max-width:80%;background:#FFF;border:1px solid #E5E5EA;border-radius:18px;padding:10px 14px;font-size:15px;line-height:1.4}
