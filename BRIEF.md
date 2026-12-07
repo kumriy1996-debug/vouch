@@ -123,7 +123,7 @@ App copy (same voice as the chat):
 - Input placeholder: "Who’s it for, and what’s the rec?"
 - Card button: "Send to Alexandra"; after sharing: "Sent to Alexandra Zaoui"
 - Install hint (iPhone, in Safari only): "Add Vouch to your Home Screen: tap Share, then Add to Home Screen."
-- Friend page: "Did you make it to V&O Salon?" [Yes, loved it] [Yes, it was fine] [Not yet] → "Love that. I’ll let Riya know." / "Thanks. I’ll let Riya know." / "No rush. Come back to this link when you’ve been." Footer: "Vouch for a place yourself · Get Vouch"
+- Friend page: "Did you make it to V&O Salon?" [Yes, loved it] [Yes, it was fine] [Not yet] → "Love that. I’ll let Riya know." / "Thanks. I’ll let Riya know." / "No rush. Come back to this link when you’ve been." Footer: "Vouch for a place yourself · Get Vouch". The first time a friend answers, a "Your first name" box sits above the answers; that makes them a Vouch user (remembered in their browser), the rec lands in their Received list, and the sender's chat uses their real name from then on.
 - Riya's chat: "Alexandra opened your rec · V&O Salon", "Alexandra hasn’t been yet · V&O Salon", "Ask Alexandra if they went", and the Good call card ("Verified recs / Friends who went because of you").
 
 ## Testing without WhatsApp: `/try`

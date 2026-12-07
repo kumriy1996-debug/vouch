@@ -346,3 +346,23 @@ def test_app_vouched_page_filters_by_friend(env):
     only_sam = c.get(path + "/recs?from=Sam").text
     assert "Neptune Oyster" in only_sam and "V&amp;O Salon" not in only_sam
     assert "font:16px" in c.get(path).text  # 16px text box: iPhones don't zoom in when you tap it
+
+
+def test_app_friend_gives_name_once_then_known(env):
+    c = env.client
+    path = c.post("/app/start", data={"name": "Riya"}, follow_redirects=False).headers["location"]
+    c.post(path + "/say", data={"text": "Vouch V&O on Newbury to Alexandra Zaoui."})
+    rec = env.db.q1("SELECT * FROM recs")
+    c.post(f"{path}/shared/{rec['id']}")
+    c.cookies.clear()  # Simone's phone
+    page = c.get(f"/r/{rec['id']}", headers={"user-agent": "iPhone Safari"}).text
+    assert "Your first name" in page
+    r = c.post(f"/r/{rec['id']}/went", data={"a": "loved", "name": "Simone"})
+    assert "Love that." in r.text and "vouch=" in r.headers.get("set-cookie", "")
+    simone = env.db.user(env.db.rec(rec["id"])["recipient"])
+    assert simone["name"] == "Simone" and env.db.rec(rec["id"])["answer"] == "loved"
+    log = c.get(path + "/log").text
+    assert "Simone went to V&amp;O Salon and loved it." in log
+    # next time, Simone's phone is recognised: no name box
+    c.cookies.set("vouch", simone["token"])
+    assert "Your first name" not in c.get(f"/r/{rec['id']}", headers={"user-agent": "iPhone Safari"}).text

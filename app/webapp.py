@@ -164,7 +164,8 @@ a{color:#111;text-decoration:none}button{font-family:inherit}
 .mic[hidden]{display:none}
 .hint{font-size:12px;color:#6E6E73;text-align:center;padding:8px 20px 0}
 .checkin{width:78%;max-width:320px;display:flex;flex-direction:column;gap:6px;align-self:flex-start}
-.checkin form{margin:0}
+.checkin form{margin:0;display:flex;flex-direction:column;gap:6px}
+.who{height:44px;border:1px solid #E5E5EA;border-radius:14px;padding:0 14px;font:16px Inter,-apple-system,sans-serif;outline:none}
 .checkin .q{background:#FFF;border:1px solid #E5E5EA;border-radius:18px;padding:10px 14px;font-size:15px}
 .checkin button{width:100%;height:44px;background:#FFF;border:1px solid #E5E5EA;border-radius:14px;font-size:15px;font-weight:600;color:#111;cursor:pointer}
 .start{max-width:480px;margin:0 auto;min-height:100dvh;display:flex;flex-direction:column;justify-content:center;padding:32px 24px;background:#FFF}
@@ -229,7 +230,8 @@ def timeline(u, base_url):
     verified = 0
     for r in db.q("SELECT * FROM recs WHERE sender=? ORDER BY created_at", (u["phone"],)):
         link = f"{base_url}/r/{r['id']}"
-        to = r["recipient_name"] or "a friend"
+        friend = db.user(r["recipient"]) if r["recipient"] else None
+        to = (friend["name"] if friend and friend["name"] else r["recipient_name"]) or "a friend"
         if not was_shared(r["id"]):
             share = {"url": link, "text": f"“{r['note']}”" if r["note"] else "", "id": r["id"]}
             btn = f"<button class=\"btn\" onclick='share({e(json.dumps(share))}, this)'>Send to {e(first(to))}</button>"
@@ -310,7 +312,7 @@ document.addEventListener('visibilitychange',function(){{if(!document.hidden)ref
     return shell("Vouch", body, head)
 
 
-def friend_page(r, sender_name, base_url, just_answered=""):
+def friend_page(r, sender_name, base_url, just_answered="", known=False):
     who = first(sender_name) or "A friend"
     maps = f'<a class="btn" href="{e(r["maps_url"])}">{PIN}Open in Google Maps</a>'
     if r["answer"] in ("loved", "fine") or just_answered:
@@ -319,8 +321,9 @@ def friend_page(r, sender_name, base_url, just_answered=""):
         checkin = f'<div class="vo">{e(reply)}</div>'
     else:
         short = r["business"]
-        btns = "".join(f'<form method="post" action="/r/{e(r["id"])}/went"><input type="hidden" name="a" value="{k}"><button>{v}</button></form>'
-                       for k, v in ANSWER_WORDS.items())
+        name = "" if known else '<input class="who" name="name" placeholder="Your first name" autocomplete="given-name" maxlength="40" required>'
+        btns = f'<form method="post" action="/r/{e(r["id"])}/went">{name}' + \
+            "".join(f'<button name="a" value="{k}">{v}</button>' for k, v in ANSWER_WORDS.items()) + "</form>"
         checkin = f'<div class="checkin"><div class="q">Did you make it to {e(short)}?</div>{btns}</div>'
     desc = r["note"] or details(r)
     og = f'<meta property="og:title" content="{e(who)} vouched for {e(r["business"])}"><meta property="og:description" content="{e(desc)}">' \

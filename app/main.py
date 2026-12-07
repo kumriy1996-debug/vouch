@@ -183,20 +183,28 @@ def open_rec(rec_id: str, request: Request):
     if webapp.is_app_rec(r):
         webapp.claim(r, request.cookies.get("vouch", ""))  # a friend who also uses Vouch: it lands in their Received
         sender = db.user(r["sender"])
-        return HTMLResponse(webapp.friend_page(db.rec(rec_id), sender["name"] if sender else "", PUBLIC_BASE_URL))
+        return HTMLResponse(webapp.friend_page(db.rec(rec_id), sender["name"] if sender else "", PUBLIC_BASE_URL, known=bool(viewer)))
     return RedirectResponse(r["maps_url"], status_code=302)
 
 
 @app.post("/r/{rec_id}/went", response_class=HTMLResponse)
-def rec_answer(rec_id: str, request: Request, a: str = Form("")):
+def rec_answer(rec_id: str, request: Request, a: str = Form(""), name: str = Form("")):
+    """The friend's answer. The first time, they also give their first name, so Vouch knows who they are from then on."""
     r = db.rec(rec_id)
     if not r or not webapp.is_app_rec(r):
         raise HTTPException(404)
     viewer = webapp.user(request.cookies.get("vouch", ""))
+    new_token = ""
+    if not viewer and name.strip():
+        viewer = webapp.new_user(name)
+        new_token = viewer["token"]
+    if viewer:
+        webapp.claim(r, viewer["token"])
     if not (viewer and viewer["phone"] == r["sender"]):  # only the friend's answer counts
-        webapp.answer(r, a)
+        webapp.answer(db.rec(rec_id), a)
     sender = db.user(r["sender"])
-    return webapp.friend_page(db.rec(rec_id), sender["name"] if sender else "", PUBLIC_BASE_URL, just_answered=a)
+    resp = HTMLResponse(webapp.friend_page(db.rec(rec_id), sender["name"] if sender else "", PUBLIC_BASE_URL, just_answered=a, known=True))
+    return _remember(resp, new_token) if new_token else resp
 
 
 @app.get("/photo/{rec_id}")
