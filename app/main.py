@@ -211,9 +211,9 @@ def photo(rec_id: str):
 
 
 @app.get("/me/{token}", response_class=HTMLResponse)
-def my_page(token: str, city: str = "", cat: str = "", all: str = ""):
+def my_page(token: str, request: Request, city: str = "", cat: str = "", all: str = ""):
     u = db.user_by_token(token) or _404()
-    return pages.vouched_page(u, PUBLIC_BASE_URL, city or None, cat, bool(all))
+    return pages.vouched_page(u, PUBLIC_BASE_URL, city or None, cat, bool(all), frm=request.query_params.get("from", ""))
 
 
 @app.get("/me/{token}/received", response_class=HTMLResponse)
@@ -326,9 +326,10 @@ def app_chat(token: str):
 
 
 @app.get("/app/u/{token}/recs", response_class=HTMLResponse)
-def app_recs(token: str, city: str = "", cat: str = "", all: str = ""):
+def app_recs(token: str, request: Request, city: str = "", cat: str = "", all: str = ""):
     u = _app_user(token)
-    return pages.vouched_page(u, PUBLIC_BASE_URL, city or None, cat, bool(all), root=f"/app/u/{token}/recs", back=f"/app/u/{token}")
+    return pages.vouched_page(u, PUBLIC_BASE_URL, city or None, cat, bool(all), root=f"/app/u/{token}/recs",
+                              back=f"/app/u/{token}", frm=request.query_params.get("from", ""))
 
 
 @app.get("/app/u/{token}/recs/received", response_class=HTMLResponse)

@@ -58,7 +58,9 @@ def vouched_items(phone):
     for r in db.q("SELECT * FROM recs WHERE sender=? ORDER BY created_at DESC", (phone,)):
         key = r["place_id"] or r["business"].lower()
         g = groups.setdefault(key, {"name": r["business"], "area": r["area"], "city": r["city"] or "",
-                                    "cat": bucket(r["category"], r["business"]), "went": [], "photo": "", "maps": r["maps_url"]})
+                                    "cat": bucket(r["category"], r["business"]), "went": [], "to": [], "photo": "", "maps": r["maps_url"]})
+        if r["recipient_name"] and first(r["recipient_name"]) not in g["to"]:
+            g["to"].append(first(r["recipient_name"]))
         if r["answer"] in ("loved", "fine"):
             g["went"].append(r["recipient_name"])
         if r["photo_name"] and not g["photo"]:
@@ -79,7 +81,15 @@ def received_items(phone):
 
 def apply_filters(items, city, cat, frm=""):
     return [i for i in items if (city == ALL_PLACES or i["city"] == city) and (not cat or i["cat"] == cat)
-            and (not frm or i.get("from") == frm)]
+            and (not frm or i.get("from") == frm or frm in i.get("to", []))]
+
+
+def people_html(base, counts, city, cat, frm, everyone="Everyone"):
+    """A row of faces to filter by friend: top four, plus everyone."""
+    top = sorted(counts, key=lambda n: -counts[n])[:4]
+    out = f'<a class="person{" on" if not frm else ""}" href="{e(link(base, city=city, cat=cat))}"><span style="background:#111;color:#FFF">All</span>{everyone}</a>'
+    out += "".join(f'<a class="person{" on" if n == frm else ""}" href="{e(link(base, city=city, cat=cat, **{"from": n}))}"><span style="background:{face_color(n)}">{e(n[:1])}</span>{e(n)}</a>' for n in top)
+    return f'<div class="people">{out}</div>'
 
 
 def cities_of(items):
@@ -207,13 +217,18 @@ def header(u, active, verified, root=None, back=""):
 
 # ---------------------------------------------------------------- pages
 
-def vouched_page(u, base_url, city=None, cat="", show_all=False, root=None, back=""):
+def vouched_page(u, base_url, city=None, cat="", show_all=False, root=None, back="", frm=""):
     items = vouched_items(u["phone"])
     cities = cities_of(items)
     city = city if city in cities else cities[0]
     base = root or f"/me/{u['token']}"
-    city_html, _ = filters_html(base, items, city, cat, show_all)
-    shown = apply_filters(items, city, cat)
+    city_html, _ = filters_html(base, items, city, cat, show_all, {"from": frm})
+    counts = {}
+    for i in items:
+        for n in i["to"]:
+            counts[n] = counts.get(n, 0) + 1
+    people = people_html(base, counts, city, cat, frm) if counts else ""
+    shown = apply_filters(items, city, cat, frm)
     use_photos = bool(shown) and all(i["photo"] for i in shown)
     rows = ""
     for i in shown:
@@ -224,7 +239,7 @@ def vouched_page(u, base_url, city=None, cat="", show_all=False, root=None, back
     if not shown:
         rows = '<div class="empty">Nothing vouched here yet.</div>'
     share_url = base_url + link(f"/l/{u['token']}", city="" if city == ALL_PLACES else city, cat=cat)
-    body = header(u, "v", db.verified_count(u["phone"]), root, back) + city_html + chips_html(base, items, city, cat, show_all) + \
+    body = header(u, "v", db.verified_count(u["phone"]), root, back) + city_html + people + chips_html(base, items, city, cat, show_all, {"from": frm}) + \
         f'<div class="list">{rows}</div>' + share_bar(share_url)
     return page(f"{first(u['name']) or 'Your'} vouches", body)
 

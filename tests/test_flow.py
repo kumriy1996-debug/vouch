@@ -334,3 +334,15 @@ def test_app_sender_opening_own_link_is_not_an_open(env):
     assert "V&amp;O Salon" in page and f'href="/app/u/{token}"' in page  # My recs, with a way back to the chat
     chat = c.get(path).text
     assert 'id="send"' in chat and 'id="mic"' not in chat  # no voice key: a send button, no mic
+
+
+def test_app_vouched_page_filters_by_friend(env):
+    c = env.client
+    path = c.post("/app/start", data={"name": "Riya"}, follow_redirects=False).headers["location"]
+    c.post(path + "/say", data={"text": "Vouch V&O on Newbury to Alexandra Zaoui."})
+    c.post(path + "/say", data={"text": "Send Neptune Oyster to Sam."})
+    page = c.get(path + "/recs").text
+    assert "Alexandra" in page and "Sam" in page and "Neptune Oyster" in page
+    only_sam = c.get(path + "/recs?from=Sam").text
+    assert "Neptune Oyster" in only_sam and "V&amp;O Salon" not in only_sam
+    assert "font:16px" in c.get(path).text  # 16px text box: iPhones don't zoom in when you tap it

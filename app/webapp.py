@@ -118,7 +118,7 @@ def answer(r, choice):
 # ---------------------------------------------------------------- html
 
 CSS = """
-*{box-sizing:border-box}html,body{margin:0;height:100%}
+*{box-sizing:border-box}html,body{margin:0;height:100%;overflow-x:hidden}
 body{background:#F5F5F7;color:#111;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%}
 a{color:#111;text-decoration:none}button{font-family:inherit}
 .app{max-width:480px;margin:0 auto;height:100dvh;display:flex;flex-direction:column;background:#F5F5F7}
@@ -128,7 +128,7 @@ a{color:#111;text-decoration:none}button{font-family:inherit}
 .seal.s{width:20px;height:20px}
 .myrecs{font-size:14px;font-weight:500;color:#6E6E73;margin-right:4px}
 .av{width:32px;height:32px;border-radius:16px;background:#E8E4DE;font-size:13px;font-weight:600;display:flex;align-items:center;justify-content:center}
-.log{flex-grow:1;overflow-y:auto;padding:16px 14px 8px;display:flex;flex-direction:column;gap:8px}
+.log{flex-grow:1;overflow-y:auto;overflow-x:hidden;padding:16px 14px 8px;display:flex;flex-direction:column;gap:8px}
 .log:before{content:"";flex-grow:1}
 .when{align-self:center;font-size:12px;color:#6E6E73;margin:8px 0 2px}
 .me{align-self:flex-end;max-width:80%;background:#111;color:#FFF;border-radius:18px;padding:10px 14px;font-size:15px;line-height:1.4;white-space:pre-wrap}
@@ -158,7 +158,7 @@ a{color:#111;text-decoration:none}button{font-family:inherit}
 .good .n b{font-size:24px;color:#111;font-weight:700}
 .foot{background:#FFF;border-top:1px solid #E5E5EA;padding:10px 14px calc(env(safe-area-inset-bottom) + 10px)}
 .foot form{display:flex;gap:10px;align-items:center}
-.foot input{flex-grow:1;height:42px;border:1px solid #E5E5EA;background:#F5F5F7;border-radius:21px;padding:0 16px;font:15px Inter,-apple-system,sans-serif;color:#111;outline:none;min-width:0}
+.foot input{flex-grow:1;height:42px;border:1px solid #E5E5EA;background:#F5F5F7;border-radius:21px;padding:0 16px;font:16px Inter,-apple-system,sans-serif;color:#111;outline:none;min-width:0}
 .mic{width:44px;height:44px;border-radius:22px;border:none;background:#111;display:flex;align-items:center;justify-content:center;flex-shrink:0;cursor:pointer}
 .mic.rec{background:#6E6E73}
 .mic[hidden]{display:none}
