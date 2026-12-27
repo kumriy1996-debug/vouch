@@ -2,7 +2,7 @@
 
 /me/<token>            Riya's page: what she vouched for (and a Received tab)
 /me/<token>/received   What friends sent her
-/l/<token>?city=&cat=  A read-only list she can share ("my New York restaurants")
+/l/<share_token>?city=&cat=  A read-only list she can share ("my New York restaurants")
 
 Design rules live in BRIEF.md. Short version: black, white, grey; Inter; one primary button;
 no summaries or stats sentences; people's words over ours.
@@ -55,7 +55,7 @@ def face_color(name):
 
 def vouched_items(phone):
     groups = OrderedDict()
-    for r in db.q("SELECT * FROM recs WHERE sender=? ORDER BY created_at DESC", (phone,)):
+    for r in db.q(f"SELECT * FROM recs WHERE sender=? AND {db.SENT} ORDER BY created_at DESC", (phone,)):
         key = r["place_id"] or r["business"].lower()
         g = groups.setdefault(key, {"name": r["business"], "area": r["area"], "city": r["city"] or "",
                                     "cat": bucket(r["category"], r["business"]), "went": [], "to": [], "photo": "", "maps": r["maps_url"]})
@@ -206,7 +206,8 @@ function share(){{var u={share_url!r};
 def header(u, active, verified, root=None, back=""):
     token = u["token"]
     root = root or f"/me/{token}"
-    n_v = db.q1("SELECT COUNT(DISTINCT COALESCE(NULLIF(place_id,''), lower(business))) n FROM recs WHERE sender=?", (u["phone"],))["n"]
+    n_v = db.q1("SELECT COUNT(DISTINCT COALESCE(NULLIF(place_id,''), lower(business))) n FROM recs "
+                f"WHERE sender=? AND {db.SENT}", (u["phone"],))["n"]
     n_r = db.q1("SELECT COUNT(*) n FROM recs WHERE recipient=?", (u["phone"],))["n"]
     initial = e((u["name"] or "?")[0].upper())
     brand = f'<a class="brand" href="{e(back)}" aria-label="Back to your Vouch chat">{BACK}' if back else '<div class="brand">'
@@ -238,7 +239,7 @@ def vouched_page(u, base_url, city=None, cat="", show_all=False, root=None, back
         rows += f'<a class="row" href="{e(i["maps"])}"><span>{tile(i, use_photos)}</span><div class="grow"><div class="name">{e(i["name"])}</div><div class="sub">{e(i["area"])}</div></div><div class="faces" aria-label="{e(label)}">{faces}{more}</div></a>'
     if not shown:
         rows = '<div class="empty">Nothing vouched here yet.</div>'
-    share_url = base_url + link(f"/l/{u['token']}", city="" if city == ALL_PLACES else city, cat=cat)
+    share_url = base_url + link(f"/l/{u['share_token']}", city="" if city == ALL_PLACES else city, cat=cat)
     body = header(u, "v", db.verified_count(u["phone"]), root, back) + city_html + people + chips_html(base, items, city, cat, show_all, {"from": frm}) + \
         f'<div class="list">{rows}</div>' + share_bar(share_url)
     return page(f"{first(u['name']) or 'Your'} vouches", body)

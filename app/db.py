@@ -16,7 +16,9 @@ CREATE TABLE IF NOT EXISTS users (
     name TEXT,                       -- WhatsApp profile name
     token TEXT UNIQUE,               -- secret slug for their web page
     created_at TEXT,
-    last_inbound_at TEXT             -- for WhatsApp's 24-hour reply window
+    last_inbound_at TEXT,            -- for WhatsApp's 24-hour reply window
+    share_token TEXT,                -- public slug for "Share this list" (never the secret one above)
+    agreed_at TEXT                   -- when they signed up under the consent line
 );
 CREATE TABLE IF NOT EXISTS contacts (     -- each user's own "address book" of people they vouch to
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -64,6 +66,31 @@ def conn():
 def init():
     with closing(conn()) as c, c:
         c.executescript(SCHEMA)
+        have = {r["name"] for r in c.execute("PRAGMA table_info(users)")}
+        for col in ("share_token", "agreed_at"):  # databases made before these columns existed
+            if col not in have:
+                c.execute(f"ALTER TABLE users ADD COLUMN {col} TEXT")
+        for r in c.execute("SELECT phone FROM users WHERE share_token IS NULL").fetchall():
+            c.execute("UPDATE users SET share_token=? WHERE phone=?", (secrets.token_urlsafe(9), r["phone"]))
+
+
+def backup(path):
+    """A complete, consistent copy of the database, safe to take while Vouch is running."""
+    with closing(conn()) as c, closing(sqlite3.connect(path)) as out:
+        c.backup(out)
+
+
+def daily_backup(keep=14):
+    """One copy a day in DATA_DIR/backups. Download one from /admin to keep it somewhere else too."""
+    folder = os.path.join(DATA_DIR, "backups")
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, f"vouch-{now():%Y-%m-%d}.db")
+    if os.path.exists(path):
+        return
+    backup(path + ".tmp")
+    os.replace(path + ".tmp", path)
+    for old in sorted(f for f in os.listdir(folder) if f.endswith(".db"))[:-keep]:
+        os.remove(os.path.join(folder, old))
 
 
 def q(sql, args=()):
@@ -88,7 +115,8 @@ def touch_user(phone, name=None):
     if u:
         x("UPDATE users SET last_inbound_at=?, name=COALESCE(NULLIF(?, ''), name) WHERE phone=?", (iso(), name or "", phone))
     else:
-        x("INSERT INTO users VALUES (?,?,?,?,?)", (phone, name or "", secrets.token_urlsafe(9), iso(), iso()))
+        x("INSERT INTO users (phone, name, token, created_at, last_inbound_at, share_token) VALUES (?,?,?,?,?,?)",
+          (phone, name or "", secrets.token_urlsafe(9), iso(), iso(), secrets.token_urlsafe(9)))
     return q1("SELECT * FROM users WHERE phone=?", (phone,))
 
 
@@ -98,6 +126,17 @@ def user(phone):
 
 def user_by_token(token):
     return q1("SELECT * FROM users WHERE token=?", (token,))
+
+
+def user_by_share_token(token):
+    return q1("SELECT * FROM users WHERE share_token=?", (token,))
+
+
+def new_token(phone):
+    """A fresh private link for someone who lost theirs. The old one stops working."""
+    token = secrets.token_urlsafe(9)
+    x("UPDATE users SET token=? WHERE phone=?", (token, phone))
+    return token
 
 
 def in_reply_window(phone):
@@ -160,6 +199,11 @@ def new_rec(**f):
     vals = [rec_id] + [f.get(c, "") for c in cols[1:13]] + [iso(), f.get("checkin_due", "")]
     x(f"INSERT INTO recs ({','.join(cols)}) VALUES ({','.join('?' * len(cols))})", vals)
     return rec_id
+
+
+# A card made in the app is only a draft until it's shared (or the friend opens it). Use in WHERE clauses on recs.
+SENT = ("(recs.sender NOT LIKE 'app:%' OR COALESCE(recs.opened_at, '') != '' "
+        "OR EXISTS (SELECT 1 FROM events WHERE events.rec_id=recs.id AND events.kind='shared'))")
 
 
 def rec(rec_id):

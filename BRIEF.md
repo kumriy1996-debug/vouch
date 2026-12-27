@@ -115,16 +115,24 @@ A stopgap until WhatsApp is approved, and a way to test with real friends on any
 1. You type or record "V&O on Newbury for Alexandra, ask for Bona". Vouch shows the rec card exactly as Alexandra will see it, with one button: **Send to Alexandra**.
 2. That button opens the phone's share sheet. You pick iMessage, WhatsApp or anything else, so the rec arrives as a normal text from you with a link (`/r/<id>`) and a preview ("Riya vouched for V&O Salon").
 3. Alexandra taps the link and sees the card (Open in Google Maps) and the check-in right under it. She doesn't install anything.
-4. Your Vouch chat shows "Sent to Alexandra Zaoui", "Alexandra opened your rec" and "Good call." with your verified count. If she opened it but hasn't answered after `CHECKIN_DELAY_HOURS`, a quiet **Ask Alexandra if they went** button re-shares the link.
+4. Your Vouch chat shows "Sent to Alexandra Zaoui", "Alexandra opened your rec" and "Good call." with your verified count. If she opened it but hasn't answered after `CHECKIN_DELAY_HOURS`, a quiet **Ask Alexandra if they went** button re-shares the link. After "Not yet" it comes back once the same delay has passed.
 Your chat lives at a secret link (`/app/u/<token>`), like the "my recs" page; the avatar opens your Vouched page. Limits: Vouch can't message Alexandra on its own, and there are no push notifications yet (the chat updates when you open it).
 
 App copy (same voice as the chat):
 - Start: "Vouch" / "Tell Vouch where, who it’s for, and why. That’s it." / "Your first name" / **Continue**
 - Input placeholder: "Who’s it for, and what’s the rec?"
 - Card button: "Send to Alexandra"; after sharing: "Sent to Alexandra Zaoui"
+- Consent, under Continue and under a friend's name box: "By continuing, you agree to how Vouch uses your recs." The link opens `/privacy` (draft wording: have a lawyer read it before the pilot).
+- Under a card until the friend has been: "Edit". It opens Place, Who it’s for, Your words, with **Save**, "Delete" and "Back". Changing who it’s for turns it back into a card to send. A deleted rec's link says "This rec isn’t here anymore."
 - Install hint (iPhone, in Safari only): "Add Vouch to your Home Screen: tap Share, then Add to Home Screen."
 - Friend page: "Did you make it to V&O Salon?" [Yes, loved it] [Yes, it was fine] [Not yet] → "Love that. I’ll let Riya know." / "Thanks. I’ll let Riya know." / "No rush. Come back to this link when you’ve been." Footer: "Vouch for a place yourself · Get Vouch". The first time a friend answers, a "Your first name" box sits above the answers; that makes them a Vouch user (remembered in their browser), the rec lands in their Received list, and the sender's chat uses their real name from then on.
 - Riya's chat: "Alexandra opened your rec · V&O Salon", "Alexandra hasn’t been yet · V&O Salon", "Ask Alexandra if they went", and the Good call card ("Verified recs / Friends who went because of you").
+
+Rules worth knowing:
+- A card counts as sent (in My recs, shared lists and `/admin`) only once it's shared or the friend opens it.
+- "Share this list" uses its own public code (`/l/<share_token>`), never the private one in `/app/u/<token>`.
+- Lost link: `/admin` → People → **New private link**, and text it to them. The old link stops working.
+- Backups: one copy a day in `DATA_DIR/backups` (14 kept), plus **Download a backup** on `/admin`. The daily copies sit on the same volume, so download one now and then.
 
 ## Testing without WhatsApp: `/try`
 `/try?key=<ADMIN_KEY>` is a private page with three pretend phones (Riya, Alexandra, Sam) side by side. What you type runs through the real backend (Claude, Google Places, open tracking, check-ins, "Good call"), and Vouch's replies appear in the right column instead of going over WhatsApp. "Start over" wipes only the pretend phones' data. Voice notes and contact cards can't be tested here; type a phone number when Vouch asks for a contact.
