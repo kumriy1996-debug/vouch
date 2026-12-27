@@ -392,10 +392,11 @@ def test_voice_notes_survive_a_retired_model(monkeypatch):
 
 
 def test_photos_are_remembered_by_the_browser(env, monkeypatch):
-    monkeypatch.setattr(sys.modules["app.services"], "photo_url", lambda name, width=800: "https://photos.test/1.jpg")
+    monkeypatch.setattr(sys.modules["app.services"], "photo_url", lambda name, width=800: f"https://photos.test/{width}.jpg")
     c, _, rec_id = app_user_with_rec(env)
     r = c.get(f"/photo/{rec_id}", follow_redirects=False)
-    assert r.headers["location"] == "https://photos.test/1.jpg" and "max-age=3600" in r.headers["cache-control"]
+    assert c.get(f"/photo/{rec_id}?small=1", follow_redirects=False).headers["location"] == "https://photos.test/240.jpg"  # rows load a small one
+    assert r.headers["location"] == "https://photos.test/800.jpg" and "max-age=3600" in r.headers["cache-control"]
 
 
 def test_app_sender_opening_own_link_is_not_an_open(env):
@@ -611,8 +612,10 @@ def test_recs_page_filters(env):
     assert names("?city=Boston&area=North+End") == ["Neptune Oyster"] and names("?cat=Hair") == ["V&amp;O Salon"]
     assert len(names("?city=Boston&area=Nolita")) == 2  # a neighborhood that isn't in this city is ignored
     page = c.get(path + "/recs").text
-    for label in ("City", "Neighborhood", "Type", "Sent to"):
+    for label in ("City", "Neighborhood", "Type"):
         assert f"<label>{label}<select" in page
+    assert '<label>Sent to<input name="from"' in page and '<option value="Sam">' in page
+    assert "Neptune Oyster" in c.get(path + "/recs?from=sa").text and names("?from=sa") == ["Neptune Oyster"]  # typed, so the start is enough
 
 
 def test_recs_are_never_hidden_behind_a_filter(env):
@@ -627,14 +630,13 @@ def test_recs_are_never_hidden_behind_a_filter(env):
         page = c.get(path + "/recs" + q).text
         return [n for n in ("Ganesh Emporium", "Indian Accent") if f'class="name">{n}' in page], page
     shown, page = names("")
-    assert len(shown) == 2 and "All places" in page and ">Udaipur</div>" in page
+    assert len(shown) == 2 and "All places" in page
     assert names("?cat=Shopping")[0] == ["Ganesh Emporium"]
     shown, page = names("?city=New+Delhi&cat=Shopping")  # their screen: the city wins, and Shopping isn't offered there
     assert shown == ["Indian Accent"] and "Shopping" not in page
     assert names("?city=Udaipur&from=Maya")[0] == ["Ganesh Emporium"]
-    links = [html_link.replace("&amp;", "&") for html_link in re.findall(r'class="(?:person|chip)[^"]*" href="[^"?]*(\?[^"]*)"', names("?cat=Shopping")[1])]
+    links = [html_link.replace("&amp;", "&") for html_link in re.findall(r'class="chip[^"]*" href="[^"?]*(\?[^"]*)"', names("?cat=Shopping")[1])]
     assert links and all(names(q)[0] for q in links)
-    assert names([q for q in links if "from=Maya" in q][0])[0] == ["Indian Accent"]  # tapping a face always does something
 
 
 def test_picking_a_friend_shows_only_what_they_sent(env):
@@ -646,7 +648,7 @@ def test_picking_a_friend_shows_only_what_they_sent(env):
         env.db.new_rec(sender=sender["phone"], recipient=phone, recipient_name="Riya", business=name, category=cat, city="", area="Center", address="",
                        maps_url="m", place_id=name, photo_name="", note="", checkin_due="")
     page = c.get(path + "/recs/received").text
-    assert "Center, from Simone" in page and ">Coffee</a>" in page
+    assert "from Simone" in page and "Center" not in page.split('class="list"')[1] and ">Coffee</a>" in page
     page = c.get(path + "/recs/received?from=Simone").text
     assert "Indian Accent" in page and "from Simone" not in page and ">Coffee</a>" not in page  # you already picked them
     assert ">Coffee</a>" in c.get(path + "/recs/received?from=Alexandra").text
@@ -671,7 +673,7 @@ def test_recs_page_explains_itself(env):
     assert 'aria-label="Simone Weil went"' in page and page.count(" went\"") == 1 and "fine" not in page  # one friend: a tick
     assert 'class="face"' not in page and "verified" not in page
     assert page.count('<img class="tile"') == 5 and page.count('<div class="tile">P</div>') == 1  # one missing photo doesn't hide the others
-    assert page.count('class="person"') == 7 and "Simone</a>" in page
+    assert "Back Bay" not in page.split('class="list"')[1] and len(re.findall('<option value="[^"]', page)) == 7  # the name is enough, and everyone is in the filter
     env.db.x("UPDATE recs SET answer='loved' WHERE recipient_name='Maya'")
     page = c.get(path + "/recs").text
     assert page.count('class="face"') == 2 and 'class="more"' not in page  # two: their initials
@@ -682,6 +684,70 @@ def test_recs_page_explains_itself(env):
     env.db.x("UPDATE recs SET answer='loved' WHERE business='V&O Salon'")
     page = c.get(path + "/recs").text
     assert page.count('class="face"') == 3 and '<span class="more">+2</span>' in page  # five: three, and the rest as a number
+
+
+def many_recs(env, n):
+    path = signup(env, "Riya")
+    phone = env.db.user_by_token(path.rsplit("/", 1)[1])["phone"]
+    for k in range(n):
+        rec = env.db.new_rec(sender=phone, recipient="", recipient_name="Simone Weil" if k == 3 else "Maya", business=f"Place {k:03}", category="Cafe",
+                             city="Boston", area="Back Bay" if k % 2 else "North End", address="", maps_url="m", place_id=f"p{k}", photo_name="", note="", checkin_due="")
+        env.db.log_event(rec, "shared")
+        env.db.x("UPDATE recs SET created_at=? WHERE id=?", (f"2026-01-01T{k // 60:02}:{k % 60:02}:00+00:00", rec))
+    return path, phone
+
+
+def test_recs_load_a_page_at_a_time(env):
+    c = env.client
+    path, _ = many_recs(env, 90)
+    page, seen = c.get(path + "/recs").text, []
+    assert "Vouched · 90" in page
+    while True:
+        seen += re.findall(r'class="name">([^<]*)', page)
+        more = re.search(r'id="next" data-url="([^"]*)"', page)
+        if not more:
+            break
+        page = c.get(more[1].replace("&amp;", "&")).text
+        assert "<html" not in page  # only the rows
+    assert len(seen) == 90 and seen == sorted(seen, reverse=True)
+    share = c.get(re.search(r'data-url="[^"]*(/l/[^"]*)"', c.get(path + "/recs").text)[1]).text
+    assert share.count('class="row"') == 40 and 'id="next"' in share
+
+
+def test_search_finds_a_place_a_friend_or_a_city(env):
+    c = env.client
+    path, phone = many_recs(env, 5)
+    sender = env.db.user_by_token(signup(env, "Alexandra").rsplit("/", 1)[1])["phone"]
+    for name, city, area in (("Café Zoë", "New Delhi", "Khan Market"), ("Place 003", "Paris", "Le Marais")):
+        env.db.new_rec(sender=sender, recipient=phone, recipient_name="Riya", business=name, category="", city=city, area=area, address="",
+                       maps_url="m", place_id=name + city, photo_name="", note="", checkin_due="")
+    def found(q, tab=""):
+        page = c.get(path + "/recs" + tab, params={"q": q}).text
+        return re.findall(r'class="name">([^<]*)', page), re.findall(r"(?:Vouched|Received) · (\d+)", page)
+    assert found("place 003") == (["Place 003"], ["1", "1"])  # both tabs say what's in them
+    assert found("weil") == (["Place 003"], ["1", "0"])
+    assert found("cafe zoe", "/received") == (["Café Zoë"], ["0", "1"])
+    assert found("delhi", "/received")[0] == found("alex kh", "/received")[0] == ["Café Zoë"]
+    assert found("lace") == ([], ["0", "0"]) and "Nothing by that name." in c.get(path + "/recs?q=lace").text
+
+
+def test_the_area_shows_only_when_two_places_share_a_name(env):
+    c = env.client
+    path, phone = many_recs(env, 2)
+    rows = lambda: c.get(path + "/recs").text.split('class="list"')[1]
+    assert "Back Bay" not in rows()
+    env.db.x("UPDATE recs SET business='Tatte'")
+    assert "Back Bay" in rows() and "North End" in rows()
+
+
+def test_a_long_history_keeps_the_chat_quick_and_right(env):
+    c = env.client
+    path, _ = many_recs(env, 250)
+    env.db.x("UPDATE recs SET opened_at=created_at, answer='loved', answered_at=created_at")
+    first = env.db.q1("SELECT id FROM recs WHERE business='Place 000'")["id"]
+    env.db.x("UPDATE recs SET answered_at=? WHERE id=?", (env.db.iso(), first))  # an old rec with news today
+    log = c.get(path + "/log").text
+    assert log.rfind("Place 000") > log.rfind("Place 249") and re.findall(r"<b>(\d+)</b>", log)[-1] == "250"
 
 
 def test_recs_opened_before_starting_are_waiting(env):
@@ -873,7 +939,7 @@ def test_the_chat_keeps_the_original_cards(env):
     log = c.get(path + "/log").text
     assert "Alexandra opened your rec</b>" in log and re.search("Good call.*Verified recs.*<b>1</b>", log)
     recs = c.get(path + "/recs").text
-    assert "Vouched · 1" in recs and 'class="person"' not in recs  # one friend: nothing to choose
+    assert "Vouched · 1" in recs
 
 
 def test_old_recs_get_their_place_once_and_only_when_sure(env, monkeypatch):
