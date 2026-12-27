@@ -9,7 +9,6 @@ no summaries or stats sentences; people's words over ours.
 """
 
 import html
-import json
 from collections import OrderedDict
 from urllib.parse import urlencode
 
@@ -234,14 +233,13 @@ def settle(items, city, area):
     return city, area if any(i["area"] == area and city in (i["city"], ALL_PLACES) for i in items) else ""
 
 
-def share_bar(share_url, text, label="Share this list"):
-    share = json.dumps({"text": text, "url": share_url}).replace("<", "\\u003c")
+def share_bar(share_url, label="Share this list"):
     return f"""<div class="toast" id="toast">Link copied<small>{e(share_url)}</small></div>
 <div class="bar"><div><button class="btn" onclick="share()">{e(label)}</button></div></div>
 <script>
-function share(){{var s={share};
- if(navigator.share){{navigator.share(s).catch(function(){{}});return;}}
- (navigator.clipboard?navigator.clipboard.writeText(s.text+'\\n'+s.url):Promise.resolve()).then(function(){{var t=document.getElementById('toast');t.style.display='block';setTimeout(function(){{t.style.display='none'}},2200)}});}}
+function share(){{var u={share_url!r};
+ if(navigator.share){{navigator.share({{url:u}}).catch(function(){{}});return;}}
+ (navigator.clipboard?navigator.clipboard.writeText(u):Promise.resolve()).then(function(){{var t=document.getElementById('toast');t.style.display='block';setTimeout(function(){{t.style.display='none'}},2200)}});}}
 </script>"""
 
 
@@ -271,9 +269,8 @@ def vouched_page(u, base_url, city=None, area="", cat="", root=None, back="", fr
     if not shown:
         rows = '<div class="empty">Nothing here yet. I’m listening.</div>'
     share_url = base_url + link(f"/l/{u['share_token']}", city="" if city == ALL_PLACES else city, area=area, cat=cat)
-    text = "Where I send everyone" + (f" in {city}." if city and city != ALL_PLACES else ".")
     body = header(u, "v", root, back) + top_html(items, city, area, cat, frm, "Sent to", base) + \
-        f'<div class="list">{rows}</div>' + (share_bar(share_url, text) if shown else "")
+        f'<div class="list">{rows}</div>' + (share_bar(share_url) if shown else "")
     return page(f"{first(u['name']) or 'Your'} vouches", body)
 
 
