@@ -637,6 +637,21 @@ def test_recs_are_never_hidden_behind_a_filter(env):
     assert names([q for q in links if "from=Maya" in q][0])[0] == ["Indian Accent"]  # tapping a face always does something
 
 
+def test_picking_a_friend_shows_only_what_they_sent(env):
+    c = env.client
+    path = signup(env, "Riya")
+    phone = env.db.user_by_token(path.rsplit("/", 1)[1])["phone"]
+    for who, name, cat in (("Simone", "Indian Accent", "Restaurant"), ("Alexandra", "Rika", "Coffee shop"), ("Alexandra", "Via Carota", "Restaurant")):
+        sender = env.db.q1("SELECT phone FROM users WHERE name=?", (who,)) or env.db.user_by_token(signup(env, who).rsplit("/", 1)[1])
+        env.db.new_rec(sender=sender["phone"], recipient=phone, recipient_name="Riya", business=name, category=cat, city="", area="Center", address="",
+                       maps_url="m", place_id=name, photo_name="", note="", checkin_due="")
+    page = c.get(path + "/recs/received").text
+    assert "Center, from Simone" in page and ">Coffee</a>" in page
+    page = c.get(path + "/recs/received?from=Simone").text
+    assert "Indian Accent" in page and "from Simone" not in page and ">Coffee</a>" not in page  # you already picked them
+    assert ">Coffee</a>" in c.get(path + "/recs/received?from=Alexandra").text
+
+
 def test_recs_opened_before_starting_are_waiting(env):
     c, path, rec_id = app_user_with_rec(env)
     c.cookies.clear()
