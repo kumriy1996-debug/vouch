@@ -54,6 +54,7 @@ CREATE TABLE IF NOT EXISTS saved_places (  -- My Lists: places people bring from
     lists TEXT,                      -- JSON: the lists it's on, e.g. ["Dinner", "Date night"]. None yet: []
     batch TEXT,                      -- which paste it came with, to undo that paste
     rec_id TEXT,                     -- the rec made from it, if they vouched for it from here
+    been_at TEXT,                    -- when they said they've been
     created_at TEXT, removed_at TEXT
 );
 CREATE INDEX IF NOT EXISTS saved_owner ON saved_places(owner, city);
@@ -81,7 +82,7 @@ def conn():
 def init():
     with closing(conn()) as c, c:
         c.executescript(SCHEMA)
-        for table, cols in (("users", ("share_token", "agreed_at", "email")), ("recs", ("plan", "plan_at"))):
+        for table, cols in (("users", ("share_token", "agreed_at", "email")), ("recs", ("plan", "plan_at")), ("saved_places", ("been_at",))):
             have = {r["name"] for r in c.execute(f"PRAGMA table_info({table})")}
             for col in cols:  # databases made before these columns existed
                 if col not in have:

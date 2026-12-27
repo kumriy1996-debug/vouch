@@ -155,7 +155,12 @@ def handle(u, text, readings=(), message=None):
     if readings:  # what they said, with the names put right
         show_words(message, intent.get("said") or text)
     if intent.get("intent") == "find_rec":
-        found = find_recs(phone, intent.get("location_hint", ""), intent.get("category", ""))
+        from . import lists
+        where = intent.get("location_hint", "")
+        if lists.ask_where(phone, where):
+            return db.log_message(phone, "out", "Which city?")
+        found = find_recs(phone, where, intent.get("category", ""))
+        found = (found + lists.for_chat(phone, f"{earlier}\n{text}".strip(), where, found))[:3]
         return db.log_message(phone, "found", " ".join(found)) if found else db.log_message(phone, "out", NONE_YET)
     if intent.get("intent") != "send_rec" or not intent.get("business_name") or not intent.get("recipient_name"):
         return db.log_message(phone, "out", intent.get("chat_reply") or NOT_UNDERSTOOD)
@@ -631,10 +636,10 @@ def gone_page():
 
 
 def privacy_page():
-    parts = (("What I keep", "Your first name and email, if you give them. What you tell me, the lists you bring, the recs you send, receive and save, when a rec link is opened and on what kind of phone or browser, and how it was."),
+    parts = (("What I keep", "Your first name and email, if you give them. What you tell me, the lists you bring, the recs you send, receive and save, when a rec link is opened and on what kind of phone or browser, and how it was. Photos and files you add are read once, and I don’t keep them."),
              ("What it’s for", "Delivering recs, asking if you made it, finding you a place when you ask, and learning what kind of places you like. Your email is so Vouch can reach you: reminders, and getting you back in. Nothing else."),
              ("Who sees it", "A friend sees the rec you send them. When a friend sends you one, they see that you opened or saved it, your first name, and whether you went. Never your email. They see “Loved it”, but never “It was fine”. Friends don’t see the places in My Lists. If you share your recs as a list, anyone with its link sees the places on it. Riya and Alexandra, who run Vouch, can see everything during the pilot."),
-             ("Who helps", "Anthropic reads your messages, and sorts the lists you bring. Google finds the place. OpenAI turns voice notes into text. Resend delivers email. Railway stores the data."),
+             ("Who helps", "Anthropic reads your messages, and the lists, photos and files you bring. Google finds the place. OpenAI turns voice notes into text. Resend delivers email. Railway stores the data. City names come from GeoNames."),
              ("Leaving", "Ask Riya or Alexandra and they’ll delete what I have about you."))
     body = '<main class="start"><h1>How I use your recs</h1>' + "".join(f"<section><h2>{h}</h2><p>{t}</p></section>" for h, t in parts) + "</main>"
     return shell("How Vouch uses your recs", body)
@@ -652,10 +657,10 @@ def hold(r, mine=True):
     return f' data-rec="{e(r["id"])}" data-copy="{e(words)}"'
 
 
-def card(r, who="", action="", held=""):
+def card(r, who="", action="", held="", by=""):
     """A rec in the chat: the photo, who vouched, the place, their words, and at most one main button."""
     photo = f'<img src="/photo/{e(r["id"])}" alt="">' if r["photo_name"] else ""
-    by = f'<div class="by"><i>{e(who[:1].upper())}</i><span>{e(who)} vouched for</span></div>' if who else ""
+    by = f'<div class="by"><i>{e(who[:1].upper())}</i><span>{e(who)} vouched for</span></div>' if who else by
     det = f'<div class="det">{e(details(r))}</div>' if details(r) else ""
     note = f'<div class="quote">“{e(r["note"])}”</div>' if r["note"] else ""
     act = f'<div class="act">{action}</div>' if action else ""
@@ -723,8 +728,12 @@ def timeline(u, base_url):
     phone, items = u["phone"], []
     for m in db.q("SELECT * FROM messages WHERE phone=? ORDER BY id DESC LIMIT 40", (phone,)):
         if m["direction"] == "found":
-            found = [r for r in map(db.rec, m["text"].split()) if r]
-            for r in found:
+            for part in m["text"].split():
+                r = db.rec(part)
+                if not r:
+                    from . import lists
+                    items.append((m["created_at"], 0, m["id"], lists.chat_card(phone, part)))
+                    continue
                 mine = r["sender"] == phone
                 sender = db.user(r["sender"])
                 who = "You" if mine else first(sender["name"] if sender else "") or "A friend"
