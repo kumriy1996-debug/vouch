@@ -49,8 +49,8 @@ To Riya:
 > Verified recs: 4
 
 **6. Riya's page.** She can text "my recs" any time to get a private link to her web page:
-- **Vouched**: every place she's recommended. Filter by city (tap the big title) and category (chips, plus a filter button for more). Each row shows the faces of friends who went. **Share this list** gives a public, read-only link like "Riya's New York restaurants".
-- **Received**: every rec friends sent her. Same filters, plus a filter by friend (top recommenders, then everyone). A black check seal means "you went" and a black dot means "new".
+- **Vouched**: every place she's recommended. Filter by city (tap the big title) and category (chips, plus a filter button for more). Each row says who went, in words: "Simone went". **Share this list** gives a public, read-only link like "Riya's New York restaurants".
+- **Received**: every rec friends sent her. Same filters, plus a filter by friend (top recommenders, then everyone). "You went" is said in words, and a black dot means "new".
 
 ### When Vouch needs one more thing
 - **Doesn't know who "Sam" is** → "Which Sam? Share their contact once and I'll remember." Riya shares the contact card (or types the number). From then on, "Sam" just works.
@@ -65,7 +65,7 @@ To Riya:
 2. **One idea per screen, one main action.** One black primary button at most; everything else is quiet grey text.
 3. **People's words, not ours.** The recommender's own words ("Ask for Bona. She's my favorite.") are the hero. Vouch's voice is short, calm and confident: "Sent to Alexandra." "Good call." No exclamation marks, no "I found…", no "Great choice!"
 4. **"Vouched" is the brand.** "Riya vouched for…" leads every rec. The check-mark seal is the only logo.
-5. **Real things, not decoration.** Real photos, real names, real neighborhoods. Never invent facts; leave a blank instead. Photos are shown for every row in a list or for none.
+5. **Real things, not decoration.** Real photos, real names, real neighborhoods. Never invent facts; leave a blank instead. In a list, a place without a photo shows its first letter.
 6. **Black, white and grey.** Ink #111111, secondary grey #6E6E73, hairlines #E5E5EA, background #F5F5F7. In dark mode: black, #1C1C1E cards, #E5E5EA ink. No accent color, no gradients, no shadows beyond a hairline.
 7. **Typography does the work.** Inter (standing in for Apple's San Francisco), tight letter spacing on headlines, big sizes for what matters, 13–15px grey for everything else.
 8. **No AI tropes.** No sparkles, emoji, purple, glowing cards, mascots, "AI-powered" labels, or summary sentences like "6 restaurants · 9 friends went". The AI is invisible.
@@ -163,7 +163,7 @@ How Vouch runs in the pilot, on any phone, with no WhatsApp and no sign-up. **No
 
 **Copy and forward.** Press and hold anything in the chat (right-click on a computer) for a small menu: Copy, Forward. Nothing shows until then. A message is copied or shared as its words. Copying a rec gives the place, your words and its Google Maps link, never the friend's own link. Forwarding a rec asks "Who’s V&O Salon for?", with up to three friends to tap, and makes a new card for them, so you hear back from the right person. A friend's words aren't passed on as yours.
 
-**Recs page.** Two tabs with counts, **Vouched** and **Received**, then the city, the friends' faces and the kinds of place (each only when there's a choice to make). The icon opens the filters: City, Neighborhood, Type, and Sent to (or From). **Share this list** shares what's showing. It opens on all places (or the city, if they're all in one), so the list matches the count. Only kinds, neighborhoods and friends found there are offered, and with a friend picked, only their kinds, and the rows don't repeat "from Simone", and a filter that would leave the page empty is dropped: an empty page looks like lost recs. Recs a browser opened before its owner started their own Vouch are in Received from the start.
+**Recs page.** Two tabs with counts, **Vouched** and **Received**, then the city, the friends' faces (all of them; the row scrolls) and the kinds of place (each only when there's a choice to make). The icon opens the filters: City, Neighborhood, Type, and Sent to (or From). **Share this list** shares what's showing. It opens on all places (or the city, if they're all in one), so the list matches the count. Only kinds, neighborhoods and friends found there are offered, and with a friend picked, only their kinds, and the rows don't repeat "from Simone", and a filter that would leave the page empty is dropped: an empty page looks like lost recs. Recs a browser opened before its owner started their own Vouch are in Received from the start.
 
 **When Vouch asks "Did you make it?"** The kind of place sets the timing. If they use Vouch, it asks them in their own chat. It can't text the others, so it gives the sender a ready-made text: "Has Alexandra been to V&O Salon?" **Ask Alexandra**.
 - 7 days for restaurants, coffee and bars, 30 for the rest, saved or not. After "Not yet", the same wait again. At most two nudges from the sender per rec.
