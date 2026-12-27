@@ -199,38 +199,49 @@ def people_html(items, base, city, area, cat, frm):
             counts[n] = counts.get(n, 0) + 1
     if len(counts) < 2 and not frm:  # nothing to choose between
         return ""
+    fits = lambda n: cat if apply_filters(items, ALL_PLACES, cat, n) else ""  # a friend with none of this kind: show what they do have
     top = sorted(counts, key=lambda n: -counts[n])[:4]
     if frm and frm not in top:  # picked in the filter sheet
         top = top[:3] + [frm]
     face = lambda n, color, text, label, to: f'<a class="person{" on" if n == frm else ""}" href="{e(to)}"><span{color}>{text}</span>{label}</a>'
-    where = dict(city=city, area=area, cat=cat)
-    return '<div class="people">' + face("", ' class="all"', "All", "Everyone", link(base, **where)) + "".join(
-        face(n, f' style="background:{face_color(n)}"', e(n[:1].upper()), e(n), link(base, **where, **{"from": n})) for n in top) + "</div>"
+    where = dict(city=city, area=area)
+    return '<div class="people">' + face("", ' class="all"', "All", "Everyone", link(base, **where, cat=cat)) + "".join(
+        face(n, f' style="background:{face_color(n)}"', e(n[:1].upper()), e(n), link(base, **where, cat=fits(n), **{"from": n})) for n in top) + "</div>"
 
 
 def top_html(items, city, area, cat, frm, person_label, base):
     """The city, the friends, the kinds of place, and the filter sheet behind the icon."""
     if not items:
         return ""
+    everywhere, items = items, apply_filters(items, city, "", area=area)  # only offer what's there
     cats = [c for c in cats_of(items) if c != "Other"]
     people = sorted({n for i in items for n in i.get("to", [i.get("from")]) if n})
-    areas = sorted({i["area"] for i in items if i["area"] and city in (i["city"], ALL_PLACES)})
+    areas = sorted({i["area"] for i in everywhere if i["area"] and city in (i["city"], ALL_PLACES)})
     if len(cats) < 2 and not cat:
         cats = []
     shown = cats[:4] if not cat or cat in cats[:4] else cats[:3] + [cat]  # the rest are in the sheet
-    chips = "".join(f'<a class="chip{" on" if c == cat else ""}" href="{e(link(base, city=city, area=area, cat="" if c == cat else c, **{"from": frm}))}">{e(c)}</a>' for c in shown)
+    friend = lambda c: frm if apply_filters(items, ALL_PLACES, c, frm) else ""
+    chips = "".join(f'<a class="chip{" on" if c == cat else ""}" href="{e(link(base, city=city, area=area, cat="" if c == cat else c, **{"from": frm if c == cat else friend(c)}))}">{e(c)}</a>' for c in shown)
     sheet = f"""<dialog id="filter" aria-label="Filter" onclick="if(event.target===this)this.close()"><form action="{e(base)}">
-{pick("city", "City", cities_of(items), city)}{pick("area", "Neighborhood", areas, area, "All")}{pick("cat", "Type", cats, cat, "All")}{pick("from", person_label, people, frm, "Everyone")}
+{pick("city", "City", cities_of(everywhere), city)}{pick("area", "Neighborhood", areas, area, "All")}{pick("cat", "Type", cats, cat, "All")}{pick("from", person_label, people, frm, "Everyone")}
 <button class="btn">Show</button></form></dialog>"""
     return f"""<button class="city" onclick="filter.showModal()" aria-label="{e(city)}, change">{e(area or city)}{CHEVRON}</button>{people_html(items, base, city, area, cat, frm)}
 <div class="chips">{chips}<button class="chip icon" onclick="filter.showModal()" aria-label="Filter">{SLIDERS}</button></div>{sheet}"""
 
 
-def settle(items, city, area):
-    """The city to show (the busiest one at first), and the neighborhood only if that city has it."""
+def settle(items, city, area, cat, frm):
+    """What to show, dropping any filter that would leave the page empty: that looks like lost recs.
+    At first that's everything, so the list matches the count on the tab; the city's name only if they're all in one."""
     cities = cities_of(items)
-    city = city if city in cities else cities[0]
-    return city, area if any(i["area"] == area and city in (i["city"], ALL_PLACES) for i in items) else ""
+    if city not in cities:
+        city = cities[0] if len(cities) == 2 and all(i["city"] for i in items) else ALL_PLACES
+    area = area if apply_filters(items, city, "", area=area) else ""
+    cat = cat if apply_filters(items, city, cat, area=area) else ""
+    return city, area, cat, frm if apply_filters(items, city, cat, frm, area) else ""
+
+
+def spot(item, city):
+    return ", ".join(dict.fromkeys(x for x in (item["area"], item["city"] if city == ALL_PLACES else "") if x))
 
 
 def share_bar(share_url, label="Share this list"):
@@ -256,7 +267,7 @@ def header(u, active, root=None, back=""):
 
 def vouched_page(u, base_url, city=None, area="", cat="", root=None, back="", frm=""):
     items = vouched_items(u["phone"])
-    city, area = settle(items, city, area)
+    city, area, cat, frm = settle(items, city, area, cat, frm)
     base = root or f"/me/{u['token']}"
     shown = apply_filters(items, city, cat, frm, area)
     use_photos = bool(shown) and all(i["photo"] for i in shown)
@@ -265,7 +276,7 @@ def vouched_page(u, base_url, city=None, area="", cat="", root=None, back="", fr
         faces = "".join(f'<span class="face" style="background:{face_color(n)}">{e(n[:1].upper())}</span>' for n in i["went"][:3])
         more = f'<span class="more">+{len(i["went"]) - 3}</span>' if len(i["went"]) > 3 else ""
         label = ("Went: " + ", ".join(i["went"])) if i["went"] else "No one has gone yet"
-        rows += f'<a class="row" href="{e(i["maps"])}"><span>{tile(i, use_photos)}</span><div class="grow"><div class="name">{e(i["name"])}</div><div class="sub">{e(i["area"])}</div></div><div class="faces" aria-label="{e(label)}">{faces}{more}</div></a>'
+        rows += f'<a class="row" href="{e(i["maps"])}"><span>{tile(i, use_photos)}</span><div class="grow"><div class="name">{e(i["name"])}</div><div class="sub">{e(spot(i, city))}</div></div><div class="faces" aria-label="{e(label)}">{faces}{more}</div></a>'
     if not shown:
         rows = '<div class="empty">Nothing here yet. I’m listening.</div>'
     share_url = base_url + link(f"/l/{u['share_token']}", city="" if city == ALL_PLACES else city, area=area, cat=cat)
@@ -276,14 +287,14 @@ def vouched_page(u, base_url, city=None, area="", cat="", root=None, back="", fr
 
 def received_page(u, base_url, city=None, area="", cat="", frm="", root=None, back=""):
     items = received_items(u["phone"])
-    city, area = settle(items, city, area)
+    city, area, cat, frm = settle(items, city, area, cat, frm)
     base = (root or f"/me/{u['token']}") + "/received"
     shown = apply_filters(items, city, cat, frm, area)
     use_photos = bool(shown) and all(i["photo"] for i in shown)
     rows = ""
     for i in shown:
         mark = f'<div class="seal" aria-label="You went">{CHECK}</div>' if i["status"] == "went" else ('<div class="dot" aria-label="New"></div>' if i["status"] == "new" else "")
-        rows += f'<a class="row" href="/r/{e(i["rec_id"])}"><span>{tile(i, use_photos)}</span><div class="grow"><div class="name">{e(i["name"])}</div><div class="sub">{e(", ".join(x for x in (i["area"], "from " + i["from"]) if x))}</div></div>{mark}</a>'
+        rows += f'<a class="row" href="/r/{e(i["rec_id"])}"><span>{tile(i, use_photos)}</span><div class="grow"><div class="name">{e(i["name"])}</div><div class="sub">{e(", ".join(x for x in (spot(i, city), "from " + i["from"]) if x))}</div></div>{mark}</a>'
     if not shown:
         rows = '<div class="empty">Nothing yet. Good friends are on it.</div>'
     body = header(u, "r", root, back) + top_html(items, city, area, cat, frm, "From", base) + f'<div class="list">{rows}</div>'
@@ -296,7 +307,7 @@ def public_list_page(u, city="", area="", cat=""):
     title = " ".join(x for x in (area or city, (cat or "places").lower() if cat else "favorites") if x) or "Favorites"
     who = first(u["name"]) or "A friend"
     use_photos = bool(shown) and all(i["photo"] for i in shown)
-    rows = "".join(f'<a class="row" href="{e(i["maps"])}"><span>{tile(i, use_photos)}</span><div class="grow"><div class="name">{e(i["name"])}</div><div class="sub">{e(i["area"])}</div></div></a>' for i in shown) \
+    rows = "".join(f'<a class="row" href="{e(i["maps"])}"><span>{tile(i, use_photos)}</span><div class="grow"><div class="name">{e(i["name"])}</div><div class="sub">{e(spot(i, city or ALL_PLACES))}</div></div></a>' for i in shown) \
         or '<div class="empty">Nothing here yet.</div>'
     body = f'<div class="top"><div class="brand"><div class="seal">{CHECK}</div>vouch</div></div>' + \
         f'<h1 class="list-title">{e(title[:1].upper() + title[1:])}</h1><div class="by">Vouched for by {e(who)}</div><div class="list">{rows}</div>'

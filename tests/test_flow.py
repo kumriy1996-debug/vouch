@@ -602,6 +602,37 @@ def test_recs_page_filters(env):
         assert f"<label>{label}<select" in page
 
 
+def test_recs_are_never_hidden_behind_a_filter(env):
+    """Simone's screen, Dec 27: one rec in New Delhi, a shop in Udaipur, and "Shopping" showed an empty New Delhi."""
+    c = env.client
+    path = signup(env, "Simone")
+    phone = env.db.user_by_token(path.rsplit("/", 1)[1])["phone"]
+    for name, cat, city, to in (("Ganesh Emporium", "Store", "Udaipur", "Riya"), ("Indian Accent", "Restaurant", "New Delhi", "Maya")):
+        env.db.log_event(env.db.new_rec(sender=phone, recipient="", recipient_name=to, business=name, category=cat, city=city, area="", address="",
+                                        maps_url="m", place_id=name, photo_name="", note="", checkin_due=""), "shared")
+    def names(q):
+        page = c.get(path + "/recs" + q).text
+        return [n for n in ("Ganesh Emporium", "Indian Accent") if f'class="name">{n}' in page], page
+    shown, page = names("")
+    assert len(shown) == 2 and "All places" in page and ">Udaipur</div>" in page
+    assert names("?cat=Shopping")[0] == ["Ganesh Emporium"]
+    shown, page = names("?city=New+Delhi&cat=Shopping")  # their screen: the city wins, and Shopping isn't offered there
+    assert shown == ["Indian Accent"] and "Shopping" not in page
+    assert names("?city=Udaipur&from=Maya")[0] == ["Ganesh Emporium"]
+    links = [html_link.replace("&amp;", "&") for html_link in re.findall(r'class="(?:person|chip)[^"]*" href="[^"?]*(\?[^"]*)"', names("?cat=Shopping")[1])]
+    assert links and all(names(q)[0] for q in links)
+    assert names([q for q in links if "from=Maya" in q][0])[0] == ["Indian Accent"]  # tapping a face always does something
+
+
+def test_recs_opened_before_starting_are_waiting(env):
+    c, path, rec_id = app_user_with_rec(env)
+    c.cookies.clear()
+    seen = c.get(f"/r/{rec_id}", headers={"user-agent": "iPhone Safari"}).headers["set-cookie"]
+    c.cookies.set("opened", seen.split("opened=")[1].split(";")[0])
+    r = c.post("/app/start", data={"text": "Send Neptune Oyster to Sam."}, follow_redirects=False)
+    assert "V&amp;O Salon" in c.get(r.headers["location"] + "/recs/received").text
+
+
 def test_no_answer_means_a_guess_from_the_kind_of_place(env):
     c, path, rec_id = app_user_with_rec(env)
     c.get(f"/r/{rec_id}", headers={"user-agent": "iPhone Safari"})
