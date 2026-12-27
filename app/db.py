@@ -55,7 +55,13 @@ CREATE TABLE IF NOT EXISTS saved_places (  -- My Lists: places people bring from
     batch TEXT,                      -- which paste it came with, to undo that paste
     rec_id TEXT,                     -- the rec made from it, if they vouched for it from here
     been_at TEXT,                    -- when they said they've been
+    source TEXT,                     -- the friend whose list it came from, if any
     created_at TEXT, removed_at TEXT
+);
+CREATE TABLE IF NOT EXISTS shared_lists (  -- what friends may see in My Lists. Nothing here: only the owner sees it.
+    owner TEXT, city TEXT,
+    list TEXT,                       -- '' is the whole city
+    PRIMARY KEY (owner, city, list)
 );
 CREATE INDEX IF NOT EXISTS saved_owner ON saved_places(owner, city);
 CREATE INDEX IF NOT EXISTS recs_sender ON recs(sender, created_at);
@@ -82,7 +88,7 @@ def conn():
 def init():
     with closing(conn()) as c, c:
         c.executescript(SCHEMA)
-        for table, cols in (("users", ("share_token", "agreed_at", "email")), ("recs", ("plan", "plan_at")), ("saved_places", ("been_at",))):
+        for table, cols in (("users", ("share_token", "agreed_at", "email")), ("recs", ("plan", "plan_at")), ("saved_places", ("been_at", "source"))):
             have = {r["name"] for r in c.execute(f"PRAGMA table_info({table})")}
             for col in cols:  # databases made before these columns existed
                 if col not in have:

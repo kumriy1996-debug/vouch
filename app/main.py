@@ -538,8 +538,9 @@ def app_delete(token: str, rec_id: str):
 # My Lists
 
 @app.get("/app/u/{token}/lists", response_class=HTMLResponse)
-def app_lists(token: str, city: str = ""):
-    page = lists.lists_page(_app_user(token), city)
+def app_lists(token: str, city: str = "", of: int = 0):
+    u = _app_user(token)
+    page = lists.friend_page(u, of, city) if of else lists.lists_page(u, city)
     return HTMLResponse(page) if page else RedirectResponse(f"/app/u/{token}/lists", status_code=302)
 
 
@@ -555,13 +556,25 @@ def app_lists_cities(token: str, q: str = ""):
 
 
 @app.get("/app/u/{token}/lists/ask", response_class=HTMLResponse)
-def app_lists_ask(token: str, q: str = "", city: str = ""):
-    return lists.asked(_app_user(token), q, city)
+def app_lists_ask(token: str, q: str = "", city: str = "", of: int = 0):
+    return lists.asked(_app_user(token), q, city, of)
 
 
 @app.post("/app/u/{token}/lists/paste")
-def app_lists_paste(token: str, text: str = Form(""), files: list[UploadFile] = File([])):
-    return lists.paste(_app_user(token), text, [(f.filename or "", f.file.read(lists.MAX_BYTES + 1)) for f in files])
+def app_lists_paste(token: str, text: str = Form(""), files: list[UploadFile] = File([]), called: str = Form(""), city: str = Form("")):
+    return lists.paste(_app_user(token), text, [(f.filename or "", f.file.read(lists.MAX_BYTES + 1)) for f in files], city, called)
+
+
+@app.post("/app/u/{token}/lists/share")
+def app_lists_share(token: str, city: str = Form(""), list: str = Form(""), yes: str = Form("")):
+    lists.share(_app_user(token)["phone"], city, list, bool(yes))
+    return {"ok": True}
+
+
+@app.post("/app/u/{token}/lists/save")
+def app_lists_save(token: str, ids: str = Form("")):
+    batch, n = lists.save(_app_user(token)["phone"], set(ids.split()))
+    return {"batch": batch, "n": n}
 
 
 @app.post("/app/u/{token}/lists/undo")

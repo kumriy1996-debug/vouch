@@ -157,9 +157,9 @@ def handle(u, text, readings=(), message=None):
     if intent.get("intent") == "find_rec":
         from . import lists
         where = intent.get("location_hint", "")
-        if lists.ask_where(phone, where):
+        if lists.ask_where(phone, where, text):
             return db.log_message(phone, "out", "Which city?")
-        found = find_recs(phone, where, intent.get("category", ""))
+        found = [] if lists.is_about_lists(phone, text) else find_recs(phone, where, intent.get("category", ""))
         found = (found + lists.for_chat(phone, f"{earlier}\n{text}".strip(), where, found))[:3]
         return db.log_message(phone, "found", " ".join(found)) if found else db.log_message(phone, "out", NONE_YET)
     if intent.get("intent") != "send_rec" or not intent.get("business_name") or not intent.get("recipient_name"):
@@ -638,7 +638,7 @@ def gone_page():
 def privacy_page():
     parts = (("What I keep", "Your first name and email, if you give them. What you tell me, the lists you bring, the recs you send, receive and save, when a rec link is opened and on what kind of phone or browser, and how it was. Photos and files you add are read once, and I don’t keep them."),
              ("What it’s for", "Delivering recs, asking if you made it, finding you a place when you ask, and learning what kind of places you like. Your email is so Vouch can reach you: reminders, and getting you back in. Nothing else."),
-             ("Who sees it", "A friend sees the rec you send them. When a friend sends you one, they see that you opened or saved it, your first name, and whether you went. Never your email. They see “Loved it”, but never “It was fine”. Friends don’t see the places in My Lists. If you share your recs as a list, anyone with its link sees the places on it. Riya and Alexandra, who run Vouch, can see everything during the pilot."),
+             ("Who sees it", "A friend sees the rec you send them. When a friend sends you one, they see that you opened or saved it, your first name, and whether you went. Never your email. They see “Loved it”, but never “It was fine”. Friends see a place in My Lists only if you turn that on, and never your notes. If you share your recs as a list, anyone with its link sees the places on it. Riya and Alexandra, who run Vouch, can see everything during the pilot."),
              ("Who helps", "Anthropic reads your messages, and the lists, photos and files you bring. Google finds the place. OpenAI turns voice notes into text. Resend delivers email. Railway stores the data. City names come from GeoNames."),
              ("Leaving", "Ask Riya or Alexandra and they’ll delete what I have about you."))
     body = '<main class="start"><h1>How I use your recs</h1>' + "".join(f"<section><h2>{h}</h2><p>{t}</p></section>" for h, t in parts) + "</main>"
@@ -954,6 +954,8 @@ def friend_page(r, sender_name, base_url, viewer=None, known=False, just_tapped=
 
 def manifest(u):
     return {"name": "Vouch", "short_name": "Vouch", "start_url": f"/app/u/{u['token']}", "scope": "/app/",
+            # Android only: Vouch in the share sheet. iPhones don't offer this to web apps.
+            "share_target": {"action": f"/app/u/{u['token']}/lists", "method": "GET", "params": {"title": "title", "text": "add", "url": "link"}},
             "display": "standalone", "background_color": "#F5F5F7", "theme_color": "#F5F5F7",
             "icons": [{"src": "/app/icon-192.png", "sizes": "192x192", "type": "image/png"},
                       {"src": "/app/icon-512.png", "sizes": "512x512", "type": "image/png"}]}
