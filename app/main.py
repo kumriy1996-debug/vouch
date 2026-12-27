@@ -178,7 +178,7 @@ BOTS = ("whatsapp", "facebookexternalhit", "bot", "crawler", "preview", "slack",
 
 
 @app.get("/r/{rec_id}")
-def open_rec(rec_id: str, request: Request, went: str = "", change: str = ""):
+def open_rec(rec_id: str, request: Request, went: str = ""):
     """The link in the friend's message. Records the open, then goes straight to Google Maps.
     Recs made in the Vouch app show the rec card instead (the friend got a plain link, not a chat card)."""
     r = db.rec(rec_id)
@@ -193,8 +193,8 @@ def open_rec(rec_id: str, request: Request, went: str = "", change: str = ""):
     if webapp.is_app_rec(r):
         webapp.claim(r, request.cookies.get("vouch", ""))  # a friend who also uses Vouch: it lands in their Received
         sender = db.user(r["sender"])
-        return HTMLResponse(webapp.friend_page(db.rec(rec_id), sender["name"] if sender else "", PUBLIC_BASE_URL,
-                                               known=bool(viewer and viewer["agreed_at"]), ask_visit=bool(went), change=bool(change), saved=_saved(rec_id, viewer)))
+        return HTMLResponse(webapp.friend_page(db.rec(rec_id), sender["name"] if sender else "", PUBLIC_BASE_URL, viewer=viewer,
+                                               known=bool(viewer and viewer["agreed_at"]), ask_visit=bool(went)))
     return RedirectResponse(r["maps_url"], status_code=302)
 
 
@@ -206,22 +206,20 @@ def _friend(rec_id, request):
     return r, webapp.user(request.cookies.get("vouch", ""))
 
 
-def _saved(rec_id, viewer):
-    return bool(viewer and db.rec(rec_id)["recipient"] == viewer["phone"])
-
-
 @app.post("/r/{rec_id}/went", response_class=HTMLResponse)
 def rec_answer(rec_id: str, request: Request, a: str = Form("")):
-    """One tap from the friend: when they'll go, whether they went, or how it was. No account needed."""
+    """One tap from the friend: when they might go, or how it was. No account needed."""
     r, viewer = _friend(rec_id, request)
+    if a == "someday" and not viewer:  # saving a place gives them somewhere to find it again
+        viewer = webapp.new_user()
     if viewer:
         webapp.claim(r, viewer["token"])
         webapp.agree(viewer)
     if not (viewer and viewer["phone"] == r["sender"]):  # only the friend's answer counts
         webapp.answer(r, a, PUBLIC_BASE_URL)
     sender = db.user(r["sender"])
-    return webapp.friend_page(db.rec(rec_id), sender["name"] if sender else "", PUBLIC_BASE_URL, known=bool(viewer), just_tapped=True,
-                              saved=_saved(rec_id, viewer))
+    page = HTMLResponse(webapp.friend_page(db.rec(rec_id), sender["name"] if sender else "", PUBLIC_BASE_URL, viewer=viewer, known=True, just_tapped=True))
+    return _remember(page, viewer["token"]) if viewer else page
 
 
 @app.post("/r/{rec_id}/save")
@@ -249,22 +247,22 @@ def photo(rec_id: str):
 
 
 @app.get("/me/{token}", response_class=HTMLResponse)
-def my_page(token: str, request: Request, city: str = "", cat: str = "", all: str = ""):
+def my_page(token: str, request: Request, city: str = "", area: str = "", cat: str = ""):
     u = db.user_by_token(token) or _404()
-    return pages.vouched_page(u, PUBLIC_BASE_URL, city or None, cat, bool(all), frm=request.query_params.get("from", ""))
+    return pages.vouched_page(u, PUBLIC_BASE_URL, city or None, area, cat, frm=request.query_params.get("from", ""))
 
 
 @app.get("/me/{token}/received", response_class=HTMLResponse)
-def my_received(token: str, city: str = "", cat: str = "", all: str = "", request: Request = None):
+def my_received(token: str, city: str = "", area: str = "", cat: str = "", request: Request = None):
     u = db.user_by_token(token) or _404()
     frm = request.query_params.get("from", "") if request else ""
-    return pages.received_page(u, PUBLIC_BASE_URL, city or None, cat, frm, bool(all))
+    return pages.received_page(u, PUBLIC_BASE_URL, city or None, area, cat, frm)
 
 
 @app.get("/l/{token}", response_class=HTMLResponse)
-def shared_list(token: str, city: str = "", cat: str = ""):
+def shared_list(token: str, city: str = "", area: str = "", cat: str = ""):
     u = db.user_by_share_token(token) or _404()
-    return pages.public_list_page(u, city, cat)
+    return pages.public_list_page(u, city, area, cat)
 
 
 @app.get("/admin", response_class=HTMLResponse)
@@ -401,16 +399,16 @@ def app_chat(token: str):
 
 
 @app.get("/app/u/{token}/recs", response_class=HTMLResponse)
-def app_recs(token: str, request: Request, city: str = "", cat: str = "", all: str = ""):
+def app_recs(token: str, request: Request, city: str = "", area: str = "", cat: str = ""):
     u = _app_user(token)
-    return pages.vouched_page(u, PUBLIC_BASE_URL, city or None, cat, bool(all), root=f"/app/u/{token}/recs",
+    return pages.vouched_page(u, PUBLIC_BASE_URL, city or None, area, cat, root=f"/app/u/{token}/recs",
                               back=f"/app/u/{token}", frm=request.query_params.get("from", ""))
 
 
 @app.get("/app/u/{token}/recs/received", response_class=HTMLResponse)
-def app_recs_received(token: str, request: Request, city: str = "", cat: str = "", all: str = ""):
+def app_recs_received(token: str, request: Request, city: str = "", area: str = "", cat: str = ""):
     u = _app_user(token)
-    return pages.received_page(u, PUBLIC_BASE_URL, city or None, cat, request.query_params.get("from", ""), bool(all),
+    return pages.received_page(u, PUBLIC_BASE_URL, city or None, area, cat, request.query_params.get("from", ""),
                                root=f"/app/u/{token}/recs", back=f"/app/u/{token}")
 
 

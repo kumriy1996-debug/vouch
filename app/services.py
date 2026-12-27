@@ -86,7 +86,13 @@ INTERPRET_SYSTEM += "\nIf they send it to themselves (\"to me\", \"send me\"), u
 INTERPRET_SYSTEM += "\nAnswer with the JSON object only. Use an empty string for any field that doesn't apply."
 
 
-def interpret(text, image_b64=None, image_type=None, known_contacts=()):
+# In the app you can also ask Vouch for a place. It answers from what friends vouched for, never from Claude.
+ASK_CATEGORIES = ["Restaurants", "Hair", "Coffee", "Bars", "Nails", "Fitness", "Spa", "Doctors", "Shopping", "Hotels", ""]
+ASK_SYSTEM = """
+If they're asking you for a place ("Dinner in Nolita on Friday?", "Who does good hair in Boston?"), use find_rec, with where in location_hint (only the neighborhood or city, spelled out: New York, not NYC) and the kind of place in category. Never name a place yourself."""
+
+
+def interpret(text, image_b64=None, image_type=None, known_contacts=(), can_ask=False):
     import anthropic
 
     client = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY)
@@ -96,6 +102,10 @@ def interpret(text, image_b64=None, image_type=None, known_contacts=()):
     content.append({"type": "text", "text": text or "(no text)"})
     system = INTERPRET_SYSTEM + ("\nPeople this user has sent recs to before: " + ", ".join(known_contacts) if known_contacts else "")
     schema = dict(INTERPRET_TOOL["input_schema"])
+    if can_ask:
+        system += ASK_SYSTEM
+        schema["properties"] = {**schema["properties"], "intent": {"type": "string", "enum": ["send_rec", "my_recs", "find_rec", "chat"]},
+                                "category": {"type": "string", "enum": ASK_CATEGORIES, "description": "For find_rec only: the kind of place. Empty if they didn't say."}}
     schema["required"] = list(schema["properties"])  # structured outputs: every field present ("" when unused)
     schema["additionalProperties"] = False
     resp = client.messages.create(

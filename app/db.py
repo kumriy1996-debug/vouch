@@ -35,14 +35,14 @@ CREATE TABLE IF NOT EXISTS recs (
     created_at TEXT,
     opened_at TEXT,
     checkin_due TEXT, checkin_sent_at TEXT, checkin_count INTEGER DEFAULT 0,
-    answer TEXT,                     -- went (not rated yet) | loved | fine | not_for_me | not_yet
+    answer TEXT,                     -- loved | fine | not_yet
     answered_at TEXT,
-    plan TEXT, plan_at TEXT          -- "Think you'll go?": week | month | someday | no
+    plan TEXT, plan_at TEXT          -- yes | week | month | someday (saved for later)
 );
 CREATE TABLE IF NOT EXISTS pending (      -- a question Vouch is waiting on (which Alexandra? share her contact?)
     phone TEXT PRIMARY KEY, kind TEXT, data TEXT, created_at TEXT
 );
-CREATE TABLE IF NOT EXISTS messages (
+CREATE TABLE IF NOT EXISTS messages (     -- direction: in | out | found (rec ids Vouch answered a question with)
     id INTEGER PRIMARY KEY AUTOINCREMENT, phone TEXT, direction TEXT, text TEXT, created_at TEXT
 );
 CREATE TABLE IF NOT EXISTS events (
@@ -209,7 +209,7 @@ SENT = ("(recs.sender NOT LIKE 'app:%' OR COALESCE(recs.opened_at, '') != '' "
         "OR EXISTS (SELECT 1 FROM events WHERE events.rec_id=recs.id AND events.kind='shared'))")
 
 
-WENT = ("went", "loved", "fine", "not_for_me")  # answers that mean the friend really went
+WENT = ("loved", "fine")  # answers that mean the friend really went
 
 
 def rec(rec_id):

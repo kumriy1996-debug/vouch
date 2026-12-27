@@ -1,9 +1,10 @@
 """The Vouch app: a web app people add to their Home Screen. No WhatsApp, Meta or Twilio needed.
 
-Nobody signs up. You tell Vouch the place and who it's for, Vouch makes the rec card, you add your first
-name, and "Send to Sam" opens the phone's share sheet so the card goes out from your own iMessage or
-WhatsApp. Sam opens the link (/r/<id>) and says when they might go ("Think you'll go?"). Around then,
-Vouch gives you a "Did you make it?" text to send. Sam answers and rates it, and you see "Good call."
+Nobody signs up, and everything happens in one chat. You tell Vouch the place and who it's for, Vouch makes
+the card, you add your first name, and "Send to Sam" opens the phone's share sheet so it goes out from your
+own iMessage or WhatsApp. Sam opens the link (/r/<id>) and says "I'll try it" or "Save for later". Around
+then Vouch asks how it was, and you hear back. You can also ask Vouch for a place: it only answers with
+places your friends have vouched for.
 
 /app                      first visit: one box for your first rec. Then you're sent to your own secret link:
 /app/u/<token>            your Vouch chat (add this page to your Home Screen)
@@ -37,10 +38,11 @@ NOT_UNDERSTOOD = "Give me a place and a person. I’ll take it from there."
 NO_VOICE = "I can’t hear voice notes yet. Type it for now."
 TROUBLE = "That one got away from me. Send it again?"
 AGREE = 'By continuing, you accept the <a href="/privacy">privacy policy</a>.'
-PLANS = {"yes": "I’d go", "week": "This week", "month": "This month", "someday": "Someday", "no": "Not for me"}
-WHEN = {k: PLANS[k] for k in ("week", "month", "someday")}
-VISIT = {"went": "Yes", "not_yet": "Not yet"}
-RATINGS = {"loved": "Loved it", "fine": "Fine", "not_for_me": "Not for me"}
+NONE_YET = "None of your friends have sent you one yet."
+PLANS = {"yes": "I’ll try it", "someday": "Save for later", "week": "This week", "month": "This month"}
+FIRST = {k: PLANS[k] for k in ("yes", "someday")}  # nobody has to turn a friend down: not answering is the no
+WHEN = {k: PLANS[k] for k in ("week", "month")}
+ANSWERS = {"loved": "Loved it", "fine": "It was fine", "not_yet": "Not yet"}
 
 
 def is_app_rec(r):
@@ -115,10 +117,13 @@ def handle(u, text, logged=False):
             and db.now() - datetime.fromisoformat(last[1]["created_at"]) < timedelta(minutes=15):
         context = last[2]["text"] + " " + text
     try:
-        intent = services.interpret(context)
+        intent = services.interpret(context, can_ask=True)
     except Exception:
         log.exception("app: could not read %r", text)
         return db.log_message(phone, "out", TROUBLE)
+    if intent.get("intent") == "find_rec":
+        found = find_recs(phone, intent.get("location_hint", ""), intent.get("category", ""))
+        return db.log_message(phone, "found", " ".join(found)) if found else db.log_message(phone, "out", NONE_YET)
     if intent.get("intent") != "send_rec" or not intent.get("business_name") or not intent.get("recipient_name"):
         return db.log_message(phone, "out", intent.get("chat_reply") or NOT_UNDERSTOOD)
     to = intent["recipient_name"].strip()
@@ -129,6 +134,21 @@ def handle(u, text, logged=False):
                business=place["name"], category=place["category"], city=place["city"], area=place["area"],
                address=place["address"], maps_url=place["maps_url"], place_id=place["place_id"],
                photo_name=place["photo_name"], note=intent.get("note", ""), checkin_due="")
+
+
+def find_recs(phone, where="", category=""):
+    """Asking Vouch for a place: ids of up to three recs that fit, the ones friends sent you before your own."""
+    skip = {"the", "in", "near", "around", "area", "city", "st", "street", "ave", "avenue"}
+    words = [w for w in re.findall(r"[a-z0-9&]+", where.lower()) if w not in skip]
+    out, seen = [], set()
+    for r in db.q(f"SELECT * FROM recs WHERE recipient=? OR (sender=? AND {db.SENT}) ORDER BY recipient=? DESC, created_at DESC", (phone, phone, phone)):
+        place = f"{r['area']} {r['city']} {r['address']}".lower()
+        key = r["place_id"] or r["business"].lower()
+        if key in seen or (category and pages.bucket(r["category"], r["business"]) != category) or not all(w in place for w in words):
+            continue
+        seen.add(key)
+        out.append(r["id"])
+    return out[:3]
 
 
 def handle_voice(u, audio, content_type):
@@ -182,17 +202,17 @@ def claim(r, token):
 
 
 def answer(r, choice, base_url):
-    """The friend tapped something on the rec page: when they'll go, whether they went, or how it was."""
+    """The friend tapped something on the rec page: when they might go, or how it was."""
     now = db.iso()
-    if r["answer"] in RATINGS or (r["answer"] == "went" and choice not in RATINGS):
+    if r["answer"] in db.WENT:  # a rating is final
         return
     if choice in PLANS:
         db.x("UPDATE recs SET plan=?, plan_at=? WHERE id=?", (choice, now, r["id"]))
-    elif choice in VISIT or choice in RATINGS:
+    elif choice in ANSWERS:
         db.x("UPDATE recs SET answer=?, answered_at=? WHERE id=?", (choice, now, r["id"]))
         if choice == "not_yet":  # ask again when they might go
             db.x("UPDATE recs SET plan=NULL, plan_at=NULL WHERE id=?", (r["id"],))
-        elif r["answer"] != "went":
+        else:
             u = db.user(r["sender"])
             if services.email_on() and u and u["email"]:
                 services.send_email(u["email"], f"{first(friend_name(r))} went to {r['business']}",
@@ -207,7 +227,7 @@ def answer(r, choice, base_url):
 
 def ask_at(r):
     """When it makes sense to ask, or None. The friend's own timing if they gave one, else a guess from the kind of place."""
-    if not r["opened_at"] or r["answer"] in db.WENT or r["plan"] in ("someday", "no"):
+    if not r["opened_at"] or r["answer"] in db.WENT or r["plan"] == "someday":
         return None
     days = WAIT.get(r["plan"]) or (7 if pages.bucket(r["category"], r["business"]) in SOON else 30)
     nudges = db.q("SELECT created_at FROM events WHERE rec_id=? AND kind='nudged' ORDER BY id", (r["id"],))
@@ -243,57 +263,53 @@ def send_due_emails(base_url):
 # ---------------------------------------------------------------- html
 
 FONT = "-apple-system,BlinkMacSystemFont,Inter,'Segoe UI',sans-serif"  # San Francisco on iPhone, Inter elsewhere
-# Type: 34 for the one thing that matters, 17 to read, 13 for the small print. Two weights. Black and one grey.
+# Type: 28 for a page title, 20 for a place, 17 to read, 13 for the small print. Black, white and grey.
 CSS = """
 *{box-sizing:border-box}html,body{margin:0;height:100%;overflow-x:hidden}
 body.chat{position:fixed;inset:0;overflow:hidden;overscroll-behavior:none}
-body{background:#FFF;color:#111;font:400 17px/1.4 FONT;letter-spacing:-.01em;-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%}
+body{background:#FFF;color:#111;font:400 17px/1.38 FONT;letter-spacing:-.01em;-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%}
 a{color:#111;text-decoration:none}button,input{font:inherit;letter-spacing:inherit;color:#111}button{cursor:pointer}input{border-radius:0;-webkit-appearance:none}
 [hidden]{display:none!important}
-h1{font-size:34px;font-weight:600;letter-spacing:-.03em;line-height:1.12;margin:0}
+h1{font-size:28px;font-weight:600;letter-spacing:-.022em;line-height:1.2;margin:0}
 p{margin:0}
 .grey{color:#6E6E73}
-.small,.agree{font-size:13px;color:#6E6E73;letter-spacing:0}.agree{text-align:center}.agree a{color:inherit;text-decoration:underline}
-.seal{width:28px;height:28px;border-radius:14px;background:#111;display:flex;align-items:center;justify-content:center;flex-shrink:0}
-.btn{display:flex;align-items:center;justify-content:center;width:100%;height:52px;border:none;border-radius:26px;background:#111;color:#FFF;font-weight:600}
+.small,.agree{font-size:13px;color:#6E6E73;letter-spacing:0}.agree{text-align:center;text-wrap:balance}.agree a{color:inherit;text-decoration:underline}
+.seal{width:24px;height:24px;border-radius:12px;background:#111;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.btn{display:flex;align-items:center;justify-content:center;width:100%;height:48px;border:none;border-radius:24px;background:#111;color:#FFF;font-weight:600}
+.btn.soft{background:#FFF;color:#111}
 .quiet{display:block;border:none;background:none;padding:0;color:#6E6E73;text-align:center}
 .line{width:100%;height:48px;border:none;border-bottom:1px solid #D1D1D6;background:none;padding:0;outline:none}.line:focus{border-color:#111}
-::placeholder{color:#8E8E93;opacity:1}
+::placeholder{color:#737378;opacity:1}
 
-/* a rec, as a page: what the friend sees, and what you see before sending */
-.app,.page{max-width:480px;margin:0 auto;height:100dvh;display:flex;flex-direction:column}
-.page{height:auto;min-height:100dvh}
-.hero{display:block;width:100%;flex:1 1 0;min-height:180px;object-fit:cover}
-.place{padding:28px 28px 0}.place:first-child{margin-top:auto}
-.place h1{margin:4px 0 14px}
-.place .map{display:block;margin-top:14px}
-.act{padding:32px 28px calc(env(safe-area-inset-bottom) + 24px);display:flex;flex-direction:column;gap:18px}
-.act form{display:flex;flex-direction:column;gap:18px}
-.three{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
-.three button{height:52px;border:none;border-radius:16px;background:#F2F2F4;font-size:15px;font-weight:600;padding:0}
-
-/* the chat */
-.app{overflow:hidden}
-.head{display:flex;align-items:center;justify-content:space-between;padding:calc(env(safe-area-inset-top) + 16px) 28px 12px}
-.log{flex:1 1 0;min-height:0;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:16px 28px 28px;display:flex;flex-direction:column;gap:28px}
+/* the chat: yours, and the one your friend sees */
+.app{max-width:480px;margin:0 auto;height:100dvh;display:flex;flex-direction:column;overflow:hidden}
+.head{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;height:calc(env(safe-area-inset-top) + 60px);padding:env(safe-area-inset-top) 20px 0;flex-shrink:0}
+.head b{display:flex;align-items:center;gap:8px;font-weight:600;grid-column:2}.head .right{grid-column:3;justify-self:end;padding:10px 0}
+.head .back{grid-column:1;justify-self:start;padding:12px 16px 12px 0;display:flex}
+.log{flex:1 1 0;min-height:0;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:16px 20px 22px;display:flex;flex-direction:column;gap:14px}
 .log:before{content:"";flex-grow:1}.log>*{flex-shrink:0}
-.me{align-self:flex-end;max-width:82%;background:#F2F2F4;border-radius:22px;padding:12px 18px;white-space:pre-wrap}
-.typing{color:#8E8E93;letter-spacing:2px}
-.row{display:flex;gap:16px;align-items:center}
-.row .txt{flex-grow:1;min-width:0}.row b{display:block;font-weight:600}
-.tile{width:52px;height:52px;border-radius:14px;background:#F2F2F4;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-weight:600;object-fit:cover}
-.pillbtn{border:none;border-radius:17px;height:34px;padding:0 16px;background:#F2F2F4;font-size:15px;font-weight:600}
-.good h1{margin-bottom:6px}
-.vo form{display:flex;gap:12px;align-items:center}.vo form button{border:none;background:none;padding:0;font-weight:600}
-.foot{padding:0 20px calc(env(safe-area-inset-bottom) + 20px)}
+.me,.vo{max-width:80%;border-radius:22px;padding:11px 17px;white-space:pre-wrap;overflow-wrap:anywhere}
+.me{align-self:flex-end;background:#111;color:#FFF}.vo{align-self:flex-start;background:#F2F2F4}
+.typing{color:#737378;letter-spacing:2px}
+.card{align-self:flex-start;width:290px;max-width:88%;background:#F2F2F4;border-radius:24px;overflow:hidden}
+.card img{display:block;width:100%;height:190px;object-fit:cover}
+.card .in{padding:17px 18px 18px}.card h2{font-size:20px;font-weight:600;letter-spacing:-.02em;line-height:1.25;margin:0;overflow-wrap:anywhere}.card .in>*+h2{margin-top:3px}.card h2+*{margin-top:4px}
+.card .map{display:inline-block;margin-top:8px}
+.card .act{margin-top:16px;display:flex;flex-direction:column;gap:14px}
+.sent{align-self:flex-start;max-width:88%;display:flex;gap:13px;align-items:center;background:#F2F2F4;border-radius:22px;padding:11px 18px 11px 11px}
+.sent b{display:block;font-weight:600}.sent>div:last-child{min-width:0}
+.tile{width:46px;height:46px;border-radius:13px;background:#FFF;color:#6E6E73;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-weight:600;object-fit:cover}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{height:44px;border:none;border-radius:22px;padding:0 17px;background:#F2F2F4;font-weight:500;display:flex;align-items:center}.chip.on{background:#111;color:#FFF}
+.mail{display:flex;gap:12px;align-items:center}.mail button{border:none;background:none;padding:0;font-weight:600}
+.foot{padding:0 20px calc(env(safe-area-inset-bottom) + 18px);flex-shrink:0}
 .kb .foot{padding-bottom:10px}.kb .hint{display:none}
-.foot form{display:flex;align-items:center;background:#F2F2F4;border-radius:27px;padding:6px}
-.foot input{flex-grow:1;height:42px;border:none;background:none;padding:0 14px;outline:none;min-width:0}
-.mic{width:42px;height:42px;border-radius:21px;border:none;background:#111;display:flex;align-items:center;justify-content:center;flex-shrink:0}
-.foot input:placeholder-shown+.send{visibility:hidden}
+.foot form{display:flex;gap:8px}
+.foot input{flex:1;height:48px;border:none;border-radius:24px;background:#F2F2F4;padding:0 20px;outline:none;min-width:0}
+.mic{width:48px;height:48px;border-radius:24px;border:none;background:#111;display:flex;align-items:center;justify-content:center;flex-shrink:0;padding:0}
+.foot input:placeholder-shown+.send{display:none}
 .mic.rec{background:#6E6E73}
 .hint{padding:12px 14px 0;text-align:center}
-.log.solo{padding:0;gap:0}.log.solo:before{display:none}.log.solo+.foot{display:none}.log.solo .page{min-height:100%;width:100%;flex-grow:1}
 
 /* small pages: edit, privacy, lost link */
 .start{max-width:480px;margin:0 auto;min-height:100dvh;display:flex;flex-direction:column;justify-content:center;gap:28px;padding:40px 28px}
@@ -318,7 +334,11 @@ def shell(title, body, head_extra="", body_class=""):
 <style>{CSS}</style></head><body class="{body_class}">{body}</body></html>"""
 
 
-HEAD = f'<div class="head"><span class="seal">{CHECK}</span>%s</div>'
+def head_bar(back="", right=""):
+    back = f'<a class="back" href="{e(back)}" aria-label="Back to your chat">{pages.BACK}</a>' if back else ""
+    return f'<div class="head">{back}<b><span class="seal">{CHECK}</span>Vouch</b>{right}</div>'
+
+
 # Keeps the header and text box in place when the iPhone keyboard opens.
 FIT = """var app=document.querySelector('.app'),vv=window.visualViewport,full=0,log=document.getElementById('log');
 function down(){log.scrollTop=log.scrollHeight;}
@@ -329,8 +349,8 @@ if(vv){window.addEventListener('orientationchange',function(){full=0});vv.addEve
 
 def start_page():
     """The first screen is already the chat: Vouch asks, you answer."""
-    lost = '<a class="quiet" href="/app/lost">Been here before</a>' if services.email_on() else ""
-    body = f"""<div class="app">{HEAD % lost}<div class="log" id="log"><h1>{OPENER}</h1></div>
+    lost = '<a class="right grey" href="/app/lost">Been here before</a>' if services.email_on() else ""
+    body = f"""<div class="app">{head_bar(right=lost)}<div class="log" id="log"><div class="vo">{OPENER}</div></div>
 <div class="foot"><form method="post" action="/app/start"><input name="text" placeholder="{ASK}" aria-label="{ASK}" autocomplete="off" enterkeyhint="send" required maxlength="500">
 <button class="mic send" aria-label="Send">{SEND}</button></form></div></div>
 <script>{FIT}
@@ -368,9 +388,9 @@ def gone_page():
 
 
 def privacy_page():
-    parts = (("What I keep", "Your first name, what you tell me, the recs you send and receive, when a rec link is opened and on what kind of phone or browser, when you think you’ll go, whether you went, and how it was. Your email, only if you give it."),
-             ("What it’s for", "Delivering recs, asking if you made it, and learning what kind of places you like. Your email is for reminders and for getting back in."),
-             ("Who sees it", "A friend sees the rec you send them. When a friend sends you one, they see that you opened it, when you plan to go, and whether you went. They see “Loved it”, but never “Fine” or “Not for me”. If you share a list, anyone with its link sees the places on it. Riya and Alexandra, who run Vouch, can see everything during the pilot."),
+    parts = (("What I keep", "Your first name, what you tell me, the recs you send and receive, when a rec link is opened and on what kind of phone or browser, when you think you’ll go, and how it was. Your email, only if you give it."),
+             ("What it’s for", "Delivering recs, asking if you made it, finding you a place when you ask, and learning what kind of places you like. Your email is for reminders and for getting back in."),
+             ("Who sees it", "A friend sees the rec you send them. When a friend sends you one, they see that you opened it, when you plan to go, and whether you went. They see “Loved it”, but never “It was fine”. If you share a list, anyone with its link sees the places on it. Riya and Alexandra, who run Vouch, can see everything during the pilot."),
              ("Who helps", "Anthropic reads your message to understand it. Google finds the place. OpenAI turns voice notes into text. Resend delivers email. Railway stores the data."),
              ("Leaving", "Ask Riya or Alexandra and they’ll delete what I have about you."))
     body = '<main class="start"><h1>How I use your recs</h1>' + "".join(f"<section><h2>{h}</h2><p>{t}</p></section>" for h, t in parts) + "</main>"
@@ -388,93 +408,105 @@ def details(r):
     return " · ".join(x for x in (r["category"], where) if x)
 
 
-def rec_page(r, sender_name, action, map_link=True, words=True):
-    """A rec as a full page: photo, who, the place, their words, then one thing to do.
-    The address is the way to Google Maps, so it doesn't need a button of its own."""
-    photo = f'<img class="hero" src="/photo/{e(r["id"])}" alt="">' if r["photo_name"] else ""
-    note = f'<p>“{e(r["note"])}”</p>' if r["note"] and words else ""
+def card(r, who="", action="", maps=False):
+    """A rec in the chat: photo, who vouched, the place, their words, and at most one button."""
+    photo = f'<img src="/photo/{e(r["id"])}" alt="">' if r["photo_name"] else ""
+    by = f'<p class="grey"><span class="from-name">{e(who)}</span> vouched for</p>' if who else ""
+    note = f'<p class="grey">“{e(r["note"])}”</p>' if r["note"] else ""
     where = r["area"] or (r["address"].split(",")[0] if r["address"] else "") or "Map"
-    maps = f'<a class="map grey" href="{e(r["maps_url"])}">{e(where)} ›</a>' if map_link else ""
-    return f"""<div class="page">{photo}<div class="place"><p class="grey"><span class="from-name">{e(first(sender_name) or "You")}</span> vouched for</p>
-<h1>{e(r["business"])}</h1>{note}{maps}</div><div class="act">{action}</div></div>"""
+    link = f'<a class="map" href="{e(r["maps_url"])}">{e(where)} ›</a>' if maps else ""
+    act = f'<div class="act">{action}</div>' if action else ""
+    return f'<div class="card">{photo}<div class="in">{by}<h2>{e(r["business"])}</h2>{note}{link}{act}</div></div>'
+
+
+def chips(url, choices, main=""):
+    """Quick replies under Vouch's question."""
+    return f'<form class="chips" method="post" action="{e(url)}">' + "".join(
+        f'<button class="chip{" on" if k == main else ""}" name="a" value="{k}">{v}</button>' for k, v in choices.items()) + "</form>"
 
 
 def share_button(label, share, cls="btn"):
     return f"<button class=\"{cls}\" onclick='share({e(json.dumps(share))}, this)'>{e(label)}</button>"
 
 
-def draft(r, u, link):
-    """A rec you haven't sent yet fills the screen, exactly as the friend will see it."""
+def draft(r, u, link, newest):
+    """A rec you haven't sent yet: the card your friend will get, with a button to send it."""
     to = first(friend_name(r))
-    send = share_button(f"Send to {to}", {"url": link, "text": f"“{r['note']}”" if r["note"] else "", "id": r["id"]})
-    name, agree_line = "", ""
-    if not u["name"]:
-        name = '<input class="line name" placeholder="Who’s it from?" aria-label="Your first name" autocomplete="given-name" maxlength="40">'
-        agree_line = f'<div class="agree">{AGREE}</div>'
-    edit = f'<a class="quiet" href="/app/u/{e(u["token"])}/rec/{e(r["id"])}">Edit</a>'
-    return rec_page(r, u["name"], name + send + (agree_line or edit), map_link=False)
+    send = share_button(f"Send to {to}", {"url": link, "text": f"“{r['note']}”" if r["note"] else "", "id": r["id"]}, "btn" if newest else "btn soft")
+    if u["name"]:
+        return card(r, "", send + f'<a class="quiet" href="/app/u/{e(u["token"])}/rec/{e(r["id"])}">Edit</a>')
+    name = '<input class="line name" placeholder="Who’s it from?" aria-label="Your first name" autocomplete="given-name" maxlength="40">'
+    return card(r, "", name + send + f'<div class="agree">{AGREE}</div>')
 
 
-def news(r, link):
-    """The latest on a sent rec: (when, one line from Vouch, something to tap)."""
+def status(r):
+    """The latest on a sent rec, in one line under its name."""
     to = e(first(friend_name(r)))
-    if r["answer"] == "loved":
-        return r["answered_at"], f"{to} loved it.", ""
-    if r["answer"] in db.WENT:
-        return r["answered_at"], f"{to} went.", ""
-    due = None if friend_gets_email(r) else ask_at(r)
-    if due and db.now() >= due:
-        ask = {"url": link + "?went=1", "text": f"Did you make it to {r['business']}?", "id": r["id"], "nudge": 1}
-        return db.iso(due), f"Has {to} been?", share_button("Ask", ask, "pillbtn")
-    if r["plan"] in ("yes", "week", "month", "someday"):
-        return r["plan_at"], {"yes": f"{to} wants to go.", "week": f"{to} says this week.", "month": f"{to} says this month.", "someday": f"{to} says someday."}[r["plan"]], ""
-    if r["answer"] == "not_yet":
-        return r["answered_at"], f"{to} hasn’t been yet.", ""
-    if r["opened_at"]:
-        return r["opened_at"], f"{to} opened it.", ""
-    return r["created_at"], f"It’s with {to}.", ""
+    if r["answer"] in db.WENT:  # the news has its own line in the chat
+        return f"Sent to {to}"
+    if r["plan"]:
+        return {"yes": f"{to} wants to try it", "week": f"{to} says this week", "month": f"{to} says this month", "someday": f"{to} saved it for later"}.get(r["plan"], f"{to} opened it")
+    return f"{to} opened it" if r["opened_at"] else f"Sent to {to}"
 
 
 def timeline(u, base_url):
-    """Your Vouch chat, one thing at a time: a rec waiting to be sent, or else the latest on each one."""
-    recs = db.q("SELECT * FROM recs WHERE sender=? ORDER BY created_at", (u["phone"],))
-    unsent = [r for r in recs if not was_shared(r["id"])]
-    if unsent:
-        return draft(unsent[-1], u, f"{base_url}/r/{unsent[-1]['id']}")
-    rows = []
-    for r in recs:
-        when, text, action = news(r, f"{base_url}/r/{r['id']}")
-        rows.append((when, r, text, action))
-    rows.sort(key=lambda x: x[0])
-    out = []
-    for when, r, text, action in rows:
-        if r is rows[-1][1] and r["answer"] == "loved":  # the moment it's all for
-            out.append(f'<div class="good"><h1>Good call.</h1><p>{e(first(friend_name(r)))} loved {e(r["business"])}.</p></div>')
+    """Your chat with Vouch: what was said, the recs you made, and news about them, in the order it happened."""
+    phone, items = u["phone"], []
+    for m in db.q("SELECT * FROM messages WHERE phone=? ORDER BY id DESC LIMIT 40", (phone,)):
+        if m["direction"] == "found":
+            found = [r for r in map(db.rec, m["text"].split()) if r]
+            for r in found:
+                mine = r["sender"] == phone
+                sender = db.user(r["sender"])
+                who = "You" if mine else first(sender["name"] if sender else "") or "A friend"
+                open_it = "" if mine else f'<a class="btn" href="/r/{e(r["id"])}">Open</a>'
+                items.append((m["created_at"], 0, m["id"], card(r, who, open_it, maps=mine)))
+        else:
+            items.append((m["created_at"], 0, m["id"], f'<div class="{"me" if m["direction"] == "in" else "vo"}">{e(m["text"])}</div>'))
+    recs = db.q("SELECT * FROM recs WHERE sender=? ORDER BY created_at, rowid", (phone,))
+    unsent = [r["id"] for r in recs if not was_shared(r["id"])]
+    latest_loved = max((r for r in recs if r["answer"] == "loved"), key=lambda r: (r["answered_at"], r["created_at"]), default=None)
+    for n, r in enumerate(recs):
+        link = f"{base_url}/r/{r['id']}"
+        to, place = e(first(friend_name(r))), e(r["business"])
+        if r["id"] in unsent:
+            items.append((r["created_at"], 1, n, draft(r, u, link, r["id"] == unsent[-1])))
             continue
-        txt = f'<div class="txt"><b>{e(r["business"])}</b><span class="grey">{text}</span></div>'
-        inner = f"{tile(r)}{txt}" if action or r["answer"] in db.WENT else f'<a class="row txt" href="/app/u/{e(u["token"])}/rec/{e(r["id"])}" aria-label="Edit {e(r["business"])}">{tile(r)}{txt}</a>'
-        out.append(f'<div class="row">{inner}{action}</div>')
-    if len(recs) == 1 and services.email_on() and not u["email"]:
-        out.append(f'<div class="vo">Want me to write when {e(first(friend_name(recs[0])))} goes?<form method="post" action="/app/u/{e(u["token"])}/email">'
-                   '<input class="line" type="email" name="email" placeholder="Your email" aria-label="Your email" autocomplete="email" required><button>Yes</button></form></div>')
-    # What you said to make a rec is in the rec now. Only talk since the last one still matters.
-    since = recs[-1]["created_at"] if recs else ""
-    for m in db.q("SELECT * FROM messages WHERE phone=? AND created_at>? ORDER BY id", (u["phone"], since)):
-        out.append(f'<div class="{"me" if m["direction"] == "in" else "vo"}">{e(m["text"])}</div>')
-    return "".join(out) or f"<h1>{OPENER}</h1>"
+        inner = f'{tile(r)}<div><b>{place}</b><span class="grey">{status(r)}</span></div>'
+        items.append((r["created_at"], 1, n, f'<div class="sent">{inner}</div>' if r["answer"] in db.WENT else
+                      f'<a class="sent" href="/app/u/{e(u["token"])}/rec/{e(r["id"])}" aria-label="Edit {place}">{inner}</a>'))
+        due = None if friend_gets_email(r) else ask_at(r)
+        if r["answer"] in db.WENT:
+            loved = r["answer"] == "loved"
+            items.append((r["answered_at"], 2, n, f'<div class="vo">{to} went to {place}{" and loved it" if loved else ""}.</div>' + ('<div class="vo">Good call.</div>' if r is latest_loved else "")))
+        elif due and db.now() >= due:
+            ask = {"url": link + "?went=1", "text": f"Did you make it to {r['business']}?", "id": r["id"], "nudge": 1}
+            items.append((db.iso(due), 2, n, f'<div class="vo">Has {to} been to {place}?</div><div class="chips">{share_button(f"Ask {first(friend_name(r))}", ask, "chip on")}</div>'))
+    # Recs friends sent you: Vouch asks you directly.
+    for n, r in enumerate(db.q("SELECT * FROM recs WHERE recipient=? AND sender LIKE 'app:%'", (phone,))):
+        due = ask_at(r)
+        if due and db.now() >= due:
+            items.append((db.iso(due), 3, n, f'<div class="vo">Did you make it to {e(r["business"])}?</div>' + chips(f"/r/{r['id']}/went", ANSWERS)))
+    items.sort(key=lambda i: i[:3])
+    out = [i[3] for i in items[-40:]]
+    if len(recs) == 1 and not unsent and services.email_on() and not u["email"]:
+        out.append(f'<div class="vo">Want me to write when {e(first(friend_name(recs[0])))} goes?</div><form class="mail" method="post" action="/app/u/{e(u["token"])}/email">'
+                   '<input class="line" type="email" name="email" placeholder="Your email" aria-label="Your email" autocomplete="email" required><button>Yes</button></form>')
+    return "".join(out) or f'<div class="vo">{OPENER}</div>'
 
 
 def chat_page(u, base_url):
     token = u["token"]
     # The Home Screen hint waits until the second rec: by then it's worth having.
     regular = db.q1(f"SELECT COUNT(*) n FROM recs WHERE sender=? AND {db.SENT}", (u["phone"],))["n"] >= 2
-    recs = f'<a href="/app/u/{e(token)}/recs">My recs</a>'
+    recs = f'<a class="right" href="/app/u/{e(token)}/recs">Recs</a>'
+    ask = "Message" if regular else ASK  # they know what to say by now
     voice = bool(services.OPENAI_API_KEY)  # the mic shows only once speech-to-text is set up
     head = f'<link rel="manifest" href="/app/u/{e(token)}/manifest.json"><meta name="apple-mobile-web-app-capable" content="yes">' \
            f'<meta name="apple-mobile-web-app-title" content="Vouch"><meta name="apple-mobile-web-app-status-bar-style" content="default">'
-    body = f"""<div class="app">{HEAD % recs}
+    body = f"""<div class="app">{head_bar(right=recs)}
 <div class="log" id="log">{timeline(u, base_url)}</div>
-<div class="foot"><form id="f"><input id="t" placeholder="{ASK}" aria-label="{ASK}" autocomplete="off" enterkeyhint="send">
+<div class="foot"><form id="f"><input id="t" placeholder="{ask}" aria-label="{ask}" autocomplete="off" enterkeyhint="send">
 <button type="submit" class="mic send" id="send" aria-label="Send"{' hidden' if voice else ''}>{SEND}</button>
 {f'<button type="button" class="mic" id="mic" aria-label="Voice note">{MIC}</button>' if voice else ''}</form>
 <div class="hint small" id="hint" hidden>Keep me close: Share, then Add to Home Screen.</div></div>
@@ -483,15 +515,14 @@ def chat_page(u, base_url):
 var T={json.dumps(token)}, busy=false;
 function typing(){{return [].some.call(log.querySelectorAll('input'),function(i){{return i.value||i===document.activeElement;}});}}
 function refresh(now){{if(busy||(now!==true&&typing()))return;fetch('/app/u/'+T+'/log').then(function(r){{return r.text()}}).then(function(h){{
- if(h!==log.dataset.h){{var b=log.scrollHeight-log.scrollTop-log.clientHeight<80;log.innerHTML=h;log.dataset.h=h;solo();if(b)down();}}}});}}
+ if(h!==log.dataset.h){{var b=log.scrollHeight-log.scrollTop-log.clientHeight<80;log.innerHTML=h;log.dataset.h=h;if(b)down();}}}});}}
 function bubble(cls,text){{var d=document.createElement('div');d.className=cls;d.textContent=text;log.appendChild(d);down();return d;}}
-function solo(){{log.classList.toggle('solo',!!log.querySelector('.page'));}}
 function post(body){{busy=true;var dots=bubble('vo typing','•••');
  return fetch('/app/u/'+T+'/say',{{method:'POST',body:body}}).finally(function(){{busy=false;dots.remove();refresh(true);}});}}
 document.getElementById('f').onsubmit=function(ev){{ev.preventDefault();var i=document.getElementById('t'),v=i.value.trim();if(!v)return;
  i.value='';i.dispatchEvent(new Event('input'));bubble('me',v);var fd=new FormData();fd.append('text',v);post(fd);}};
 function share(s,btn){{
- var card=btn.closest('.page'),who=card&&card.querySelector('.name'),name='';
+ var card=btn.closest('.card'),who=card&&card.querySelector('.name'),name='';
  if(who){{name=who.value.trim();if(!name){{who.focus();return;}}
   var n=new FormData();n.append('name',name);fetch('/app/u/'+T+'/name',{{method:'POST',body:n}});}}
  var done=function(){{var d=new FormData();d.append('name',name);if(s.nudge)d.append('nudge','1');
@@ -511,65 +542,51 @@ if(mic)mic.onclick=function(){{
 var standalone=window.navigator.standalone||matchMedia('(display-mode: standalone)').matches;
 if({json.dumps(regular)}&&!standalone&&/iPhone|iPad/.test(navigator.userAgent))document.getElementById('hint').hidden=false;
 if('serviceWorker' in navigator)navigator.serviceWorker.register('/app/sw.js',{{scope:'/app/'}}).catch(function(){{}});
-log.addEventListener('input',function(ev){{var i=ev.target,d=i.closest('.page');if(d&&i.classList.contains('name'))d.querySelector('.from-name').textContent=i.value.trim()||'You';}});
-log.dataset.h=log.innerHTML;solo();down();setInterval(refresh,8000);
+log.dataset.h=log.innerHTML;down();setInterval(refresh,8000);
 document.addEventListener('visibilitychange',function(){{if(!document.hidden)refresh();}});
 </script>"""
     return shell("Vouch", body, head, "chat")
 
 
-def friend_question(r, who, known, just_tapped, ask_visit, change, saved):
-    """The one thing to say or ask this friend right now: a line, and one button or one choice."""
-    link = f'/r/{e(r["id"])}'
-
-    def tap(value, label, cls):
-        return f'<button class="{cls}" name="a" value="{value}">{label}</button>'
-
-    def choose(text, choices):
-        return f'<p>{text}</p><form method="post" action="{link}/went"><div class="three">' + "".join(tap(k, v, "") for k, v in choices.items()) + "</div></form>"
-
-    def yes_no(yes, no, text=""):
-        return (f"<p>{text}</p>" if text else "") + f'<form method="post" action="{link}/went">{tap(*yes, "btn")}{tap(*no, "quiet")}</form>'
-
-    def save(label, email=False):
-        box = '<input class="line" type="email" name="email" placeholder="Your email, if you’d like a reminder" aria-label="Your email" autocomplete="email" maxlength="200">' if email else ""
-        return f'<form method="post" action="{link}/save">{box}<button class="btn">{label}</button></form>'
-
-    maps = f'<a class="btn" href="{e(r["maps_url"])}">Open in Google Maps</a>'
-    agree_line = "" if known or r["plan"] or r["answer"] else f'<div class="agree">{AGREE}</div>'
-    if r["answer"] in RATINGS:
+def friend_talk(r, who, known, just_tapped, ask_visit, viewer):
+    """What Vouch says to this friend under the card, and the quick replies for it."""
+    url = f'/r/{e(r["id"])}'
+    vo = lambda text: f'<div class="vo">{text}</div>'
+    me = lambda key, words: f'<div class="me">{words[key]}</div>'
+    maps = f'<div class="chips"><a class="chip on" href="{e(r["maps_url"])}">Open in Google Maps</a></div>'
+    agree_line = "" if known or r["plan"] or r["answer"] else f'<div class="small">{AGREE}</div>'
+    if r["answer"] in db.WENT:
         thanks = f"{e(who)} will love that." if r["answer"] == "loved" else "Good to know."
-        return f"<p>{thanks}</p>" + save("Vouch for a place")
-    if r["answer"] == "went":
-        return choose("How was it?", RATINGS)
+        return me(r["answer"], ANSWERS) + vo(f"{thanks} {OPENER}") + f'<form class="chips" method="post" action="{url}/save"><button class="chip on">Vouch for a place</button></form>'
     last = max(t for t in (r["opened_at"], r["plan_at"], r["answered_at"], "") if t is not None)
     back_later = bool(last) and db.now() - datetime.fromisoformat(last) >= DAY  # they came back: maybe they've been
-    if not change and not just_tapped and (ask_visit or back_later):
-        return yes_no(("went", "Yes"), ("not_yet", "Not yet"), "Did you make it?") + agree_line
+    if not just_tapped and (ask_visit or back_later):
+        return vo("Did you make it?") + chips(url + "/went", ANSWERS) + agree_line
     if r["answer"] == "not_yet" and not r["plan"]:
-        return choose("No rush. When, do you think?", WHEN)
-    if change or not r["plan"]:
-        return yes_no(("yes", "I’d go"), ("no", "Not for me")) + agree_line
+        return me("not_yet", ANSWERS) + vo("No rush. When, do you think?") + chips(url + "/went", WHEN)
+    if not r["plan"]:
+        return chips(url + "/went", FIRST, "yes") + agree_line
     if r["plan"] == "yes":
-        return choose("When, do you think?", WHEN)
-    if r["plan"] == "no":
-        return f'<p>Fair enough.</p><a class="quiet" href="{link}?change=1" style="text-align:left">Changed my mind</a>'
-    if r["plan"] == "someday" and not saved:
-        return "<p>Want me to hold on to it?</p>" + save("Keep it", services.email_on())
-    return f'<p>{"I’ve got it." if r["plan"] == "someday" else "Enjoy it."}</p>{maps}'
+        return me("yes", PLANS) + vo("When, do you think?") + chips(url + "/went", WHEN)
+    if r["plan"] == "someday":
+        remind = ""
+        if viewer and services.email_on() and not viewer["email"]:
+            remind = vo("Want a reminder?") + f'<form class="mail" method="post" action="{url}/save"><input class="line" type="email" name="email" placeholder="Your email" aria-label="Your email" autocomplete="email" required maxlength="200"><button>Yes</button></form>'
+        return me("someday", PLANS) + vo("I’ve got it.") + (remind or maps)
+    return me(r["plan"], PLANS) + vo("Enjoy it.") + maps
 
 
-def friend_page(r, sender_name, base_url, known=False, just_tapped=False, ask_visit=False, change=False, saved=False):
+def friend_page(r, sender_name, base_url, viewer=None, known=False, just_tapped=False, ask_visit=False):
     who = first(sender_name) or "A friend"
-    question = friend_question(r, who, known, just_tapped, ask_visit, change, saved)
     desc = r["note"] or details(r)
     og = f'<meta property="og:title" content="{e(who)} vouched for {e(r["business"])}"><meta property="og:description" content="{e(desc)}">' \
          f'<meta property="og:site_name" content="Vouch">' + \
          (f'<meta property="og:image" content="{e(base_url)}/photo/{e(r["id"])}">' if r["photo_name"] else "")
-    fresh = not r["plan"] and not r["answer"] and "Did you" not in question
-    going = "Open in Google Maps" in question  # about to go: their words matter again
-    body = rec_page(r, who, question, map_link=fresh, words=fresh or going)
-    return shell(f"{who} vouched for {r['business']}", body, og)
+    talk = friend_talk(r, who, known, just_tapped, ask_visit, viewer)
+    body = f"""<div class="app">{head_bar(f"/app/u/{viewer['token']}" if viewer else "")}
+<div class="log" id="log">{card(r, who, maps="Open in Google Maps" not in talk)}{talk}</div></div>
+<script>var log=document.getElementById('log');log.scrollTop=log.scrollHeight;</script>"""
+    return shell(f"{who} vouched for {r['business']}", body, og, "chat")
 
 
 def manifest(u):

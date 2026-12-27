@@ -27,7 +27,6 @@ CATEGORY_WORDS = [
     ("Hotels", ("hotel", "inn", "lodging")),
 ]
 ALL_PLACES = "All places"
-FACE_COLORS = ["#DDE3E8", "#E3E8ED", "#ECE6EE", "#E8E4DE", "#E6EAE3", "#EEE7E1"]
 
 
 def bucket(category, business=""):
@@ -45,10 +44,6 @@ def e(s):
 
 def first(name):
     return (name or "").split()[0] if name else ""
-
-
-def face_color(name):
-    return FACE_COLORS[sum(map(ord, name or "x")) % len(FACE_COLORS)]
 
 
 # ---------------------------------------------------------------- data
@@ -79,17 +74,9 @@ def received_items(phone):
     return out
 
 
-def apply_filters(items, city, cat, frm=""):
+def apply_filters(items, city, cat, frm="", area=""):
     return [i for i in items if (city == ALL_PLACES or i["city"] == city) and (not cat or i["cat"] == cat)
-            and (not frm or i.get("from") == frm or frm in i.get("to", []))]
-
-
-def people_html(base, counts, city, cat, frm, everyone="Everyone"):
-    """A row of faces to filter by friend: top four, plus everyone."""
-    top = sorted(counts, key=lambda n: -counts[n])[:4]
-    out = f'<a class="person{" on" if not frm else ""}" href="{e(link(base, city=city, cat=cat))}"><span style="background:#111;color:#FFF">All</span>{everyone}</a>'
-    out += "".join(f'<a class="person{" on" if n == frm else ""}" href="{e(link(base, city=city, cat=cat, **{"from": n}))}"><span style="background:{face_color(n)}">{e(n[:1])}</span>{e(n)}</a>' for n in top)
-    return f'<div class="people">{out}</div>'
+            and (not area or i["area"] == area) and (not frm or i.get("from") == frm or frm in i.get("to", []))]
 
 
 def cities_of(items):
@@ -110,47 +97,47 @@ def cats_of(items):
 # ---------------------------------------------------------------- html pieces
 
 CSS = """
-*{box-sizing:border-box}body{margin:0;background:#FFF;color:#111;font-family:-apple-system,BlinkMacSystemFont,Inter,'Segoe UI',sans-serif;-webkit-font-smoothing:antialiased}
-a{color:#111;text-decoration:none}
-.wrap{max-width:430px;margin:0 auto;min-height:100vh;display:flex;flex-direction:column;padding-bottom:110px}
-.top{display:flex;align-items:center;justify-content:space-between;padding:14px 28px 0}
-.brand{display:flex;align-items:center;gap:7px;font-size:16px;font-weight:700;letter-spacing:-.02em}
-.seal{width:22px;height:22px;border-radius:11px;background:#111;display:flex;align-items:center;justify-content:center}
-.me{display:flex;align-items:center;gap:8px;font-size:13px;color:#6E6E73}.me b{color:#111;font-weight:600}
-.seg{margin:20px 28px 0;padding:3px;background:#F2F2F4;border-radius:12px;display:grid;grid-template-columns:1fr 1fr}
-.seg a{height:34px;border-radius:9px;font-size:14px;font-weight:500;color:#6E6E73;display:flex;align-items:center;justify-content:center}
-.seg a.on{background:#FFF;box-shadow:0 1px 2px rgba(0,0,0,.08);font-weight:600;color:#111}
-.city{margin:32px 28px 0;display:inline-flex;align-items:center;gap:8px;font-size:34px;font-weight:600;letter-spacing:-.03em;line-height:1.12}
-.people{display:flex;gap:14px;padding:16px 28px 0;overflow:hidden}
-.person{display:flex;flex-direction:column;align-items:center;gap:5px;width:52px;font-size:12px;font-weight:500;color:#6E6E73}
-.person span{width:44px;height:44px;border-radius:22px;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:600;color:#111}
-.person.on{color:#111;font-weight:600}.person.on span{box-shadow:0 0 0 2px #FFF,0 0 0 4px #111}
-.chips{display:flex;gap:6px;padding:14px 28px 0;flex-wrap:wrap}
-.chip{height:34px;padding:0 12px;border-radius:17px;background:#F2F2F4;font-size:13px;font-weight:500;display:flex;align-items:center}
-.chip.on{background:#111;color:#FFF;font-weight:600}
-.chip.icon{width:34px;padding:0;justify-content:center}
-.list{padding:14px 28px 0}
-.row{display:flex;align-items:center;gap:16px;padding:14px 0}
-.tile{width:52px;height:52px;border-radius:14px;background:#F2F2F4;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:600;color:#3A3A3C;object-fit:cover}
-.name{font-size:17px;font-weight:600;letter-spacing:-.01em}.sub{font-size:15px;color:#6E6E73;margin-top:2px}
+*{box-sizing:border-box}body{margin:0;background:#FFF;color:#111;font:400 17px/1.38 -apple-system,BlinkMacSystemFont,Inter,'Segoe UI',sans-serif;letter-spacing:-.01em;-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%}
+a{color:#111;text-decoration:none}button,select{font:inherit;letter-spacing:inherit;color:#111;cursor:pointer}
+.wrap{max-width:480px;margin:0 auto;min-height:100vh;padding:0 20px 120px}
+.top{display:flex;align-items:center;justify-content:space-between;height:60px}
+.brand{display:flex;align-items:center;gap:8px;font-weight:600;min-height:44px;padding-right:16px}
+.seal{width:22px;height:22px;border-radius:11px;background:#111;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.icon{width:44px;height:44px;border:none;background:none;padding:0;display:flex;align-items:center;justify-content:flex-end}
+.seg{padding:2px;background:#F2F2F4;border-radius:12px;display:grid;grid-template-columns:1fr 1fr}
+.seg a{height:40px;border-radius:10px;font-size:15px;font-weight:600;color:#6E6E73;display:flex;align-items:center;justify-content:center}
+.seg a.on{background:#FFF;color:#111}
+h1{margin:30px 0 0;font-size:28px;font-weight:600;letter-spacing:-.022em;line-height:1.2}
+h1 button{border:none;background:none;padding:0;font-weight:600;letter-spacing:inherit;display:flex;align-items:center;gap:8px;text-align:left}
+.chips{display:flex;gap:8px;margin:18px -20px 0;padding:0 20px;overflow-x:auto;scrollbar-width:none}.chips::-webkit-scrollbar{display:none}
+.chip{height:40px;padding:0 16px;border-radius:20px;background:#F2F2F4;font-size:15px;font-weight:500;display:flex;align-items:center;flex-shrink:0}
+.chip.on{background:#111;color:#FFF}
+.list{padding-top:14px}
+.row{display:flex;align-items:center;gap:14px;min-height:68px;padding:8px 0}
+.tile{display:flex;width:46px;height:46px;border-radius:12px;background:#F2F2F4;flex-shrink:0;align-items:center;justify-content:center;font-weight:600;color:#6E6E73;object-fit:cover}
+.name{font-weight:600}.sub{font-size:15px;color:#6E6E73;margin-top:1px}
 .grow{flex-grow:1;min-width:0}
-.faces{display:flex}.face{width:26px;height:26px;border-radius:13px;border:2px solid #FFF;box-sizing:content-box;font-size:11px;font-weight:600;display:flex;align-items:center;justify-content:center;margin-left:-9px}.face:first-child{margin-left:0}
-.more{font-size:13px;font-weight:500;color:#6E6E73;margin-left:6px}
+.faces{display:flex;align-items:center}.face{width:28px;height:28px;border-radius:14px;border:2px solid #FFF;background:#E6E6EA;font-size:11px;font-weight:600;display:flex;align-items:center;justify-content:center;margin-left:-7px}
+.more{font-size:13px;color:#6E6E73;margin-left:6px}
 .dot{width:9px;height:9px;border-radius:5px;background:#111;margin:0 6px}
-.empty{padding:40px 0;text-align:center;font-size:15px;color:#6E6E73}
+.empty{padding:26px 0;color:#6E6E73}
 .bar{position:fixed;left:0;right:0;bottom:0;background:#FFF}
-.bar div{max-width:430px;margin:0 auto;display:flex;gap:10px;padding:14px 20px 30px}
-.btn{flex-grow:1;height:50px;border-radius:25px;border:none;background:#111;color:#FFF;font:600 16px -apple-system,BlinkMacSystemFont,Inter,sans-serif;cursor:pointer}
-.toast{position:fixed;left:50%;bottom:110px;transform:translateX(-50%);width:calc(min(430px,100%) - 40px);background:#111;color:#FFF;border-radius:14px;padding:12px 14px;font-size:14px;font-weight:600;display:none}
+.bar div{max-width:480px;margin:0 auto;padding:12px 20px calc(env(safe-area-inset-bottom) + 20px)}
+.btn{width:100%;height:54px;border-radius:27px;border:none;background:#111;color:#FFF;font-weight:600}
+.toast{position:fixed;left:50%;bottom:110px;transform:translateX(-50%);width:calc(min(480px,100%) - 40px);background:#111;color:#FFF;border-radius:14px;padding:12px 16px;font-size:15px;font-weight:600;display:none}
 .toast small{display:block;font-weight:400;color:#C7C7CC;font-size:13px;margin-top:2px}
-h1.list-title{margin:28px 28px 0;font-size:34px;font-weight:600;letter-spacing:-.03em;line-height:1.12}
-.by{margin:10px 28px 0;font-size:15px;color:#6E6E73}
+.by{margin-top:6px;color:#6E6E73}
+dialog{width:100%;max-width:480px;margin:auto auto 0;border:none;border-radius:32px 32px 0 0;padding:20px 24px calc(env(safe-area-inset-bottom) + 24px);color:#111}
+dialog::backdrop{background:rgba(0,0,0,.28)}
+dialog label{display:flex;align-items:center;justify-content:space-between;height:58px;gap:20px}
+dialog select{border:none;background:none;color:#6E6E73;text-align:right;text-align-last:right;direction:rtl;height:44px;min-width:0;max-width:65%;padding:0 18px 0 0;-webkit-appearance:none;appearance:none;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='14' fill='none' stroke='%23A9A9AE' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m1 1 6 6-6 6'/%3E%3C/svg%3E") no-repeat right center}
+dialog .btn{margin-top:18px}
 """
 
 CHECK = '<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="#FFF" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5 6.5 12 13 4.5"/></svg>'
 CHEVRON = '<svg width="14" height="9" viewBox="0 0 14 9" fill="none" stroke="#111" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m1.5 1.5 5.5 5.5 5.5-5.5"/></svg>'
-BACK = '<svg width="10" height="17" viewBox="0 0 10 17" fill="none" stroke="#111" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="margin-right:6px"><path d="M8.5 1.5 1.5 8.5l7 7"/></svg>'
-SLIDERS = '<svg width="16" height="14" viewBox="0 0 16 14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M1 3h9M13 3h2M1 11h3M7 11h8"/><circle cx="11.5" cy="3" r="1.8"/><circle cx="5.5" cy="11" r="1.8"/></svg>'
+BACK = '<svg width="12" height="20" viewBox="0 0 12 20" fill="none" stroke="#111" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2 2 10l8 8"/></svg>'
+SLIDERS = '<svg width="24" height="18" viewBox="0 0 24 18" fill="none" stroke="#111" stroke-width="2.1" stroke-linecap="round" aria-hidden="true"><path d="M1.5 5h11M20 5h2.5M1.5 13h3M12 13h10.5"/><circle cx="16.2" cy="5" r="3"/><circle cx="8.2" cy="13" r="3"/></svg>'
 
 
 def page(title, body):
@@ -172,28 +159,33 @@ def link(base, **params):
     return base + ("?" + urlencode(params) if params else "")
 
 
-def filters_html(base, items, city, cat, show_all, extra=None):
-    extra = extra or {}
-    cities = cities_of(items)
-    nxt = cities[(cities.index(city) + 1) % len(cities)] if city in cities else cities[0]
-    if len(cities) <= 2:  # one city (plus "All places"): nothing to switch between
-        return f'<div class="city">{e(city)}</div>', cities
-    out = f'<a class="city" href="{e(link(base, city=nxt, cat=cat, **extra))}" aria-label="Change city">{e(city)}{CHEVRON}</a>'
-    return out, cities
+def pick(name, label, options, chosen, every=""):
+    """One line of the filter sheet. The phone's own picker does the rest."""
+    opts = (f'<option value="">{every}</option>' if every else "") + "".join(
+        f'<option{" selected" if o == chosen else ""}>{e(o)}</option>' for o in options)
+    return f'<label>{label}<select name="{name}">{opts}</select></label>'
 
 
-def chips_html(base, items, city, cat, show_all, extra=None):
-    extra = extra or {}
+def top_html(items, city, area, cat, frm, person_label, base):
+    """The city, the kinds of place, and the filter sheet behind the icon."""
     cats = [c for c in cats_of(items) if c != "Other"]
-    shown = cats if show_all else cats[:4]
-    if cat and cat not in shown:
-        shown = shown[:3] + [cat]
-    if len(cats) < 2 and not cat:
+    people = sorted({n for i in items for n in i.get("to", [i.get("from")]) if n})
+    areas = sorted({i["area"] for i in items if i["area"] and city in (i["city"], ALL_PLACES)})
+    chips = "".join(f'<a class="chip{" on" if c == cat else ""}" href="{e(link(base, city=city, area=area, cat="" if c == cat else c, **{"from": frm}))}">{e(c)}</a>' for c in cats) \
+        if len(cats) > 1 or cat else ""
+    if not items:
         return ""
-    chips = "".join(f'<a class="chip{" on" if c == cat else ""}" href="{e(link(base, city=city, cat="" if c == cat else c, **extra))}">{e(c)}</a>' for c in shown)
-    if len(cats) > 4 and not show_all:
-        chips += f'<a class="chip icon" href="{e(link(base, city=city, cat=cat, all="1", **extra))}" aria-label="More categories">{SLIDERS}</a>'
-    return f'<div class="chips">{chips}</div>'
+    sheet = f"""<dialog id="filter" aria-label="Filter" onclick="if(event.target===this)this.close()"><form action="{e(base)}">
+{pick("city", "City", cities_of(items), city)}{pick("area", "Neighborhood", areas, area, "All")}{pick("cat", "Type", cats, cat, "All")}{pick("from", person_label, people, frm, "Everyone")}
+<button class="btn">Show</button></form></dialog>"""
+    return f"""<h1><button onclick="filter.showModal()" aria-label="{e(city)}, change">{e(area or city)}{CHEVRON}</button></h1>{f'<div class="chips">{chips}</div>' if chips else ""}{sheet}"""
+
+
+def settle(items, city, area):
+    """The city to show (the busiest one at first), and the neighborhood only if that city has it."""
+    cities = cities_of(items)
+    city = city if city in cities else cities[0]
+    return city, area if any(i["area"] == area and city in (i["city"], ALL_PLACES) for i in items) else ""
 
 
 def share_bar(share_url, label="Share this list"):
@@ -206,75 +198,60 @@ function share(){{var u={share_url!r};
 </script>"""
 
 
-def header(u, active, root=None, back=""):
-    token = u["token"]
-    root = root or f"/me/{token}"
-    brand = f'<a class="brand" href="{e(back)}" aria-label="Back to your Vouch chat">{BACK}' if back else '<div class="brand">'
-    return f"""<div class="top">{brand}{"" if back else f'<div class="seal">{CHECK}</div>vouch'}{"</a>" if back else "</div>"}</div>
-<nav class="seg"><a class="{'on' if active == 'v' else ''}" href="{e(root)}">Sent</a><a class="{'on' if active == 'r' else ''}" href="{e(root)}/received">Received</a></nav>"""
+def header(u, active, root=None, back="", can_filter=False):
+    root = root or f"/me/{u['token']}"
+    left = f'<a class="brand" href="{e(back)}" aria-label="Back to your Vouch chat">{BACK}</a>' if back else f'<div class="brand"><div class="seal">{CHECK}</div>Vouch</div>'
+    icon = f'<button class="icon" onclick="filter.showModal()" aria-label="Filter">{SLIDERS}</button>' if can_filter else ""
+    return f"""<div class="top">{left}{icon}</div>
+<nav class="seg"><a class="{'on' if active == 'v' else ''}" href="{e(root)}">Vouched</a><a class="{'on' if active == 'r' else ''}" href="{e(root)}/received">Received</a></nav>"""
 
 
 # ---------------------------------------------------------------- pages
 
-def vouched_page(u, base_url, city=None, cat="", show_all=False, root=None, back="", frm=""):
+def vouched_page(u, base_url, city=None, area="", cat="", root=None, back="", frm=""):
     items = vouched_items(u["phone"])
-    cities = cities_of(items)
-    city = city if city in cities else cities[0]
+    city, area = settle(items, city, area)
     base = root or f"/me/{u['token']}"
-    city_html, _ = filters_html(base, items, city, cat, show_all, {"from": frm})
-    counts = {}
-    for i in items:
-        for n in i["to"]:
-            counts[n] = counts.get(n, 0) + 1
-    people = people_html(base, counts, city, cat, frm) if len(counts) > 2 or frm else ""
-    shown = apply_filters(items, city, cat, frm)
+    shown = apply_filters(items, city, cat, frm, area)
     use_photos = bool(shown) and all(i["photo"] for i in shown)
     rows = ""
     for i in shown:
-        faces = "".join(f'<span class="face" style="background:{face_color(n)}">{e(n[:1].upper())}</span>' for n in i["went"][:3])
+        faces = "".join(f'<span class="face">{e(n[:1].upper())}</span>' for n in i["went"][:3])
         more = f'<span class="more">+{len(i["went"]) - 3}</span>' if len(i["went"]) > 3 else ""
         label = ("Went: " + ", ".join(i["went"])) if i["went"] else "No one has gone yet"
         rows += f'<a class="row" href="{e(i["maps"])}"><span>{tile(i, use_photos)}</span><div class="grow"><div class="name">{e(i["name"])}</div><div class="sub">{e(i["area"])}</div></div><div class="faces" aria-label="{e(label)}">{faces}{more}</div></a>'
     if not shown:
         rows = '<div class="empty">Nothing here yet. I’m listening.</div>'
-    share_url = base_url + link(f"/l/{u['share_token']}", city="" if city == ALL_PLACES else city, cat=cat)
-    body = header(u, "v", root, back) + city_html + people + chips_html(base, items, city, cat, show_all, {"from": frm}) + \
+    share_url = base_url + link(f"/l/{u['share_token']}", city="" if city == ALL_PLACES else city, area=area, cat=cat)
+    body = header(u, "v", root, back, bool(items)) + top_html(items, city, area, cat, frm, "Sent to", base) + \
         f'<div class="list">{rows}</div>' + (share_bar(share_url) if shown else "")
     return page(f"{first(u['name']) or 'Your'} vouches", body)
 
 
-def received_page(u, base_url, city=None, cat="", frm="", show_all=False, root=None, back=""):
+def received_page(u, base_url, city=None, area="", cat="", frm="", root=None, back=""):
     items = received_items(u["phone"])
-    cities = cities_of(items)
-    city = city if city in cities else cities[0]
+    city, area = settle(items, city, area)
     base = (root or f"/me/{u['token']}") + "/received"
-    city_html, _ = filters_html(base, items, city, cat, show_all, {"from": frm})
-    # top recommenders, plus everyone
-    counts = {}
-    for i in items:
-        counts[i["from"]] = counts.get(i["from"], 0) + 1
-    people = people_html(base, counts, city, cat, frm) if len(counts) > 2 or frm else ""
-    shown = apply_filters(items, city, cat, frm)
+    shown = apply_filters(items, city, cat, frm, area)
     use_photos = bool(shown) and all(i["photo"] for i in shown)
     rows = ""
     for i in shown:
         mark = f'<div class="seal" aria-label="You went">{CHECK}</div>' if i["status"] == "went" else ('<div class="dot" aria-label="New"></div>' if i["status"] == "new" else "")
-        rows += f'<a class="row" href="/r/{e(i["rec_id"])}"><span>{tile(i, use_photos)}</span><div class="grow"><div class="name">{e(i["name"])}</div><div class="sub">{e(" · ".join(x for x in ("From " + i["from"], i["area"]) if x))}</div></div>{mark}</a>'
+        rows += f'<a class="row" href="/r/{e(i["rec_id"])}"><span>{tile(i, use_photos)}</span><div class="grow"><div class="name">{e(i["name"])}</div><div class="sub">{e(", ".join(x for x in (i["area"], "from " + i["from"]) if x))}</div></div>{mark}</a>'
     if not shown:
         rows = '<div class="empty">Nothing yet. Good friends are on it.</div>'
-    body = header(u, "r", root, back) + city_html + people + \
-        chips_html(base, items, city, cat, show_all, {"from": frm}) + f'<div class="list">{rows}</div>'
+    body = header(u, "r", root, back, bool(items)) + top_html(items, city, area, cat, frm, "From", base) + f'<div class="list">{rows}</div>'
     return page("Recs for you", body)
 
 
-def public_list_page(u, city="", cat=""):
+def public_list_page(u, city="", area="", cat=""):
     items = vouched_items(u["phone"])
-    shown = apply_filters(items, city or ALL_PLACES, cat)
-    title = " ".join(x for x in (city, (cat or "places").lower() if cat else "favorites") if x) or "Favorites"
+    shown = apply_filters(items, city or ALL_PLACES, cat, area=area)
+    title = " ".join(x for x in (area or city, (cat or "places").lower() if cat else "favorites") if x) or "Favorites"
     who = first(u["name"]) or "A friend"
     use_photos = bool(shown) and all(i["photo"] for i in shown)
     rows = "".join(f'<a class="row" href="{e(i["maps"])}"><span>{tile(i, use_photos)}</span><div class="grow"><div class="name">{e(i["name"])}</div><div class="sub">{e(i["area"])}</div></div></a>' for i in shown) \
         or '<div class="empty">Nothing here yet.</div>'
-    body = f'<div class="top"><div class="brand"><div class="seal">{CHECK}</div>vouch</div></div>' + \
-        f'<h1 class="list-title">{e(title[:1].upper() + title[1:])}</h1><div class="by">Vouched for by {e(who)}</div><div class="list">{rows}</div>'
+    body = f'<div class="top"><div class="brand"><div class="seal">{CHECK}</div>Vouch</div></div>' + \
+        f'<h1>{e(title[:1].upper() + title[1:])}</h1><div class="by">Vouched for by {e(who)}</div><div class="list">{rows}</div>'
     return page(f"{who}’s {title}", body)
