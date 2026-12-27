@@ -212,9 +212,9 @@ def _friend(rec_id, request):
 
 @app.post("/r/{rec_id}/went", response_class=HTMLResponse)
 def rec_answer(rec_id: str, request: Request, a: str = Form("")):
-    """One tap from the friend: when they might go, or how it was. No account needed."""
+    """One tap from the friend: save it, or how it was. No account needed."""
     r, viewer = _friend(rec_id, request)
-    if a == "someday" and not viewer:  # saving a place gives them somewhere to find it again
+    if a == webapp.SAVE and not viewer:  # saving a place gives them somewhere to find it again
         viewer = webapp.new_user()
     if viewer:
         webapp.claim(r, viewer["token"])
@@ -276,7 +276,7 @@ def admin(key: str = ""):
                 f"WHERE {db.SENT} ORDER BY recs.created_at DESC")
     n = len(rows)
     opened = sum(1 for r in rows if r["opened_at"])
-    going = sum(1 for r in rows if r["plan"] in ("yes", "week", "month"))
+    going = sum(1 for r in rows if r["plan"])
     went = sum(1 for r in rows if r["answer"] in db.WENT)
     trs = "".join(
         f"<tr><td>{pages.e(r['created_at'][:16].replace('T', ' '))}</td><td>{pages.e(r['sender_name'])}</td><td>{pages.e(r['recipient_name'])}</td>"
@@ -294,7 +294,7 @@ def admin(key: str = ""):
         ("on a Railway volume" if safe else "not on a Railway volume, so an update can erase it")
     return f"""<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Vouch pilot</title>
 <style>body{{font-family:Inter,-apple-system,sans-serif;margin:24px;color:#111}}table{{border-collapse:collapse;width:100%;font-size:14px}}td,th{{text-align:left;padding:8px;border-bottom:1px solid #eee}}</style>
-<h2>Vouch pilot</h2><p>{n} recs sent · {opened} opened · {going} plan to go · {went} verified</p>
+<h2>Vouch pilot</h2><p>{n} recs sent · {opened} opened · {going} saved · {went} verified</p>
 <table><tr><th>When (UTC)</th><th>From</th><th>To</th><th>Place</th><th>Opened</th><th>Plan</th><th>Answer</th></tr>{trs}</table>
 <h2>People</h2><p>If someone loses their link, make a new one and text it to them. Their old link stops working.</p>
 <table><tr><th>Name</th><th>Joined</th><th></th></tr>{people}</table>
@@ -432,6 +432,15 @@ async def app_say(token: str, request: Request):
     else:
         await asyncio.to_thread(webapp.handle, u, str(form.get("text", "")))
     return {"ok": True}
+
+
+@app.post("/app/u/{token}/went/{rec_id}")
+def app_went(token: str, rec_id: str, a: str = Form("")):
+    """How it was, answered in their own chat, so a Home Screen app never leaves it."""
+    u, r = _app_user(token), db.rec(rec_id)
+    if r and r["recipient"] == u["phone"] and a in webapp.ANSWERS:
+        webapp.answer(r, a, PUBLIC_BASE_URL)
+    return RedirectResponse(f"/app/u/{token}", status_code=303)
 
 
 @app.post("/app/u/{token}/forward")

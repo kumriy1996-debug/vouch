@@ -316,7 +316,7 @@ def test_app_send_by_share_sheet(env):
 
     # Alexandra taps the link Riya texted her: the rec card, not a redirect
     page = c.get(f"/r/{rec['id']}", headers={"user-agent": "iPhone Safari"}, follow_redirects=False)
-    assert page.status_code == 200 and "Riya vouched for" in page.text and "I’ll try it" in page.text and "Save for later" in page.text and "Not for me" not in page.text
+    assert page.status_code == 200 and "Riya vouched for" in page.text and ">Save</button>" in page.text and "try it" not in page.text and "When" not in page.text
     assert 'og:title" content="Riya vouched for V&amp;O Salon' in page.text
     assert "Alexandra opened your rec" in c.get(path + "/log").text
     assert not env.sent
@@ -526,20 +526,18 @@ def days_pass(env, days):
 ASK = "Has Alexandra been to V&amp;O Salon?"
 
 
-def test_friend_sets_the_timing_and_the_sender_asks_then(env):
+def test_vouch_times_the_question_by_the_kind_of_place(env):
     c, path, rec_id = app_user_with_rec(env)
     c.get(f"/r/{rec_id}", headers={"user-agent": "iPhone Safari"})
-    assert "Enjoy it." in tap(c, rec_id, "month")
-    assert "Alexandra says this month" in c.get(path + "/log").text
     days_pass(env, 8)
-    assert ASK not in c.get(path + "/log").text  # they said a month
+    assert ASK not in c.get(path + "/log").text  # a hair salon: a month
     days_pass(env, 23)
     assert ASK in c.get(path + "/log").text
     c.post(f"{path}/shared/{rec_id}", data={"nudge": "1"})
     assert ASK not in c.get(path + "/log").text  # asked: leave them be
-    assert "No rush. When, do you think?" in tap(c, rec_id, "not_yet")
-    tap(c, rec_id, "week")
-    days_pass(env, 8)
+    page = tap(c, rec_id, "not_yet")
+    assert "No rush." in page and "When" not in page
+    days_pass(env, 31)
     assert ASK in c.get(path + "/log").text
     c.post(f"{path}/shared/{rec_id}", data={"nudge": "1"})
     days_pass(env, 90)
@@ -553,10 +551,9 @@ def test_the_chat_keeps_what_was_said_and_sent(env):
     c.post(f"{path}/shared/{rec_id}")
     log = c.get(path + "/log").text
     assert "Sent to Alexandra" in log and "Send to" not in log
-    assert "When, do you think?" in tap(c, rec_id, "yes")
-    assert "Alexandra wants to try it" in c.get(path + "/log").text
-    page = tap(c, rec_id, "week")
-    assert "Enjoy it." in page and "Open in Google Maps" in page
+    page = tap(c, rec_id, "someday")
+    assert "I’ve got it." in page and "Open in Google Maps" in page
+    assert "Alexandra saved it" in c.get(path + "/log").text
 
 
 def test_ask_vouch_answers_only_from_friends(env):
@@ -574,17 +571,22 @@ def test_ask_vouch_answers_only_from_friends(env):
     assert not env.sent
 
 
-def test_vouch_asks_a_friend_who_uses_the_app_directly(env):
-    c, _, rec_id = app_user_with_rec(env)
+def test_a_friend_who_uses_vouch_finds_the_rec_in_their_own_chat(env):
+    c, path, rec_id = app_user_with_rec(env)
     sam = signup(env, "Sam")
-    c.get(f"/r/{rec_id}", headers={"user-agent": "iPhone Safari"})
-    page = tap(c, rec_id, "week")
-    assert f'href="{sam}"' in page  # a way back to their own chat
-    assert "Did you make it" not in c.get(sam + "/log").text
-    days_pass(env, 8)
+    page = c.get(f"/r/{rec_id}", headers={"user-agent": "iPhone Safari"}).text
+    assert f'href="{sam}"' in page and "It’s in your Vouch." in page and ">Save</button>" not in page  # nothing to tap or answer
+    log = c.get(sam + "/log").text
+    assert ">Riya vouched for" in log and "Open in Google Maps" in log and "Did you make it" not in log
+    days_pass(env, 31)
     assert "Did you make it to V&amp;O Salon?" in c.get(sam + "/log").text
-    tap(c, rec_id, "loved")
-    assert "Did you make it" not in c.get(sam + "/log").text
+    mallory = signup(env, "Mallory")
+    c.post(f"{mallory}/went/{rec_id}", data={"a": "fine"})
+    assert not env.db.rec(rec_id)["answer"]  # not theirs to answer
+    r = c.post(f"{sam}/went/{rec_id}", data={"a": "loved"}, follow_redirects=False)
+    assert r.headers["location"] == sam  # stays in the app
+    log = c.get(sam + "/log").text
+    assert "Did you make it" not in log and "Riya will love that." in log and "Good call." in c.get(path + "/log").text
 
 
 def test_recs_page_filters(env):
@@ -614,22 +616,23 @@ def test_no_answer_means_a_guess_from_the_kind_of_place(env):
 def test_friend_coming_back_later_is_asked_if_they_went(env):
     c, _, rec_id = app_user_with_rec(env)
     ua = {"user-agent": "iPhone Safari"}
-    assert "I’ll try it" in c.get(f"/r/{rec_id}", headers=ua).text
-    assert "I’ll try it" in c.get(f"/r/{rec_id}", headers=ua).text  # a minute later: same question
+    assert ">Save</button>" in c.get(f"/r/{rec_id}", headers=ua).text
+    assert ">Save</button>" in c.get(f"/r/{rec_id}", headers=ua).text  # a minute later: same question
     days_pass(env, 20)
     assert "Did you make it?" in c.get(f"/r/{rec_id}", headers=ua).text
 
 
-def test_save_for_later_takes_one_tap(env):
+def test_saving_takes_one_tap(env):
     c, path, rec_id = app_user_with_rec(env)
     c.get(f"/r/{rec_id}", headers={"user-agent": "iPhone Safari"})
     r = c.post(f"/r/{rec_id}/went", data={"a": "someday"})
     assert "I’ve got it." in r.text and "email" not in r.text  # no email service set up: never asked
     token = r.headers["set-cookie"].split("vouch=")[1].split(";")[0]  # their phone remembers them, with no sign-up
     assert "V&amp;O Salon" in c.get(f"/app/u/{token}/recs/received").text
-    assert "Alexandra saved it for later" in c.get(path + "/log").text
-    days_pass(env, 60)
-    assert ASK not in c.get(path + "/log").text  # saved for later means no chasing
+    assert ">Riya vouched for" in c.get(f"/app/u/{token}").text
+    assert "Alexandra saved it" in c.get(path + "/log").text
+    days_pass(env, 31)
+    assert ASK in c.get(path + "/log").text
 
 
 def test_fine_stays_private(env):
