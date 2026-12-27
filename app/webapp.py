@@ -954,6 +954,8 @@ def friend_page(r, sender_name, base_url, viewer=None, known=False, just_tapped=
 
 def manifest(u):
     return {"name": "Vouch", "short_name": "Vouch", "start_url": f"/app/u/{u['token']}", "scope": "/app/",
+            # Android only: Vouch in the share sheet. iPhones don't offer this to web apps.
+            "share_target": {"action": f"/app/u/{u['token']}/lists", "method": "GET", "params": {"title": "title", "text": "add", "url": "link"}},
             "display": "standalone", "background_color": "#F5F5F7", "theme_color": "#F5F5F7",
             "icons": [{"src": "/app/icon-192.png", "sizes": "192x192", "type": "image/png"},
                       {"src": "/app/icon-512.png", "sizes": "512x512", "type": "image/png"}]}

@@ -38,6 +38,7 @@ NO_PLACES = "I don’t see any places in that."
 CANT_OPEN = "I can’t open that one. Try a photo, PDF, Word, Excel or text file."
 TOO_BIG = "That’s a lot, even for me. Try fewer at a time."
 TOO_LONG = "That’s a lot, even for me. Paste it in two halves."
+NO_LIST = "I can’t open that list. In Google Maps, share it with a link, or send me screenshots."
 TROUBLE = "That one got away from me. Try again?"
 
 
@@ -81,6 +82,20 @@ def as_text(name, data):
         text = data.decode("utf-16" if data[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig", errors="replace")
         return _rows(csv.reader(io.StringIO(text)), title) if ending == "csv" else text
     return None
+
+
+MAPS_LINK = re.compile(r"https://(?:maps\.app\.goo\.gl/|goo\.gl/maps/|(?:www|maps)\.google\.[a-z.]+/maps)\S*")
+
+
+def open_links(text):
+    """Google Maps lists shared with a link, opened. A link to a single place stays as it is."""
+    for url in dict.fromkeys(MAPS_LINK.findall(text)[:5]):
+        there = services.maps_list(url)
+        if there:
+            title = there.partition("\n")[0]
+            lines = [l for l in text.splitlines() if not (title and l.startswith(f"{title} · ") and url not in l)]  # "Paris Restos · Alexandra Zaoui", above the link
+            text = "\n".join(there if url in l else l for l in lines)
+    return text
 
 
 # ---------------------------------------------------------------- reading a pasted list
@@ -170,6 +185,11 @@ def paste(u, text, files=(), here="", called=""):
         return {"say": TROUBLE}
     if None in read_out:
         return {"say": CANT_OPEN}
+    try:
+        text = open_links(text)
+    except Exception:
+        webapp.log.exception("lists: could not open a Google Maps list")
+        return {"say": NO_LIST}
     text = "\n".join([text, *read_out])
     lines = [l for l in text.splitlines() if _bare(l)]
     if len(lines) > MAX_LINES:
@@ -606,7 +626,7 @@ def asked(u, question, city, of=None):
 
 
 NO_NAME = 'Nothing by that name.'
-SHEETS = f"""<dialog id="add" aria-label="Add a list"><form id="addform"><h1>Add a list</h1><input class="words2" name="called" placeholder="Name, if you like" aria-label="Name of the list" autocomplete="off" maxlength="40"><textarea name="text" aria-label="Your list" placeholder="Paste it here, from Notes or an AI chat."></textarea><p class="say" id="say" role="status" hidden></p><button class="btn">Add</button><label class="quiet pic">Choose a photo or file<input type="file" id="files" multiple accept="image/*,.pdf,.docx,.xlsx,.csv,.txt,.md"></label></form></dialog>
+SHEETS = f"""<dialog id="add" aria-label="Add a list"><form id="addform"><h1>Add a list</h1><input class="words2" name="called" placeholder="Name, if you like" aria-label="Name of the list" autocomplete="off" maxlength="40"><textarea name="text" aria-label="Your list" placeholder="Paste it here, or a Google Maps list’s link."></textarea><p class="say" id="say" role="status" hidden></p><button class="btn">Add</button><label class="quiet pic">Choose a photo or file<input type="file" id="files" multiple accept="image/*,.pdf,.docx,.xlsx,.csv,.txt,.md"></label></form></dialog>
 <dialog id="place"></dialog>"""
 
 JS = f"var TICK={json.dumps(TICK)},ADD={json.dumps(ADD)},LONG={LONG};" + r"""
@@ -726,5 +746,8 @@ if($('files')){$('files').onchange=function(){if(this.files.length)bring([].slic
  if(title)title.style.viewTransitionName='title';else{var from=sessionStorage.getItem('from');document.querySelectorAll('#cities span').forEach(function(x){if(x.textContent===from)x.style.viewTransitionName='title'});setTimeout(function(){document.querySelectorAll('#cities span').forEach(function(x){x.style.viewTransitionName=''})},700);}
  if(l&&D.city&&D.lists.indexOf(l)>=0){list=l;mark();refit();}
  if(s){s=JSON.parse(s);toast(s.t,s.batch&&s.t.indexOf('Added')===0?function(){post('/undo',{batch:s.batch}).then(function(){location.replace(D.base)}).catch(trouble)}:null);if(s.ask){open=null;whereSheet();}}})();
+// Shared to Vouch from another app: it's in the box, ready to add.
+(function(){var q=new URLSearchParams(location.search),t=['title','add','link'].map(function(k){return q.get(k)}).filter(Boolean).join('\n');if(!q.has('add')&&!q.has('link'))return;
+ history.replaceState(null,'',D.base);$('add').showModal();$('addform').elements.text.value=t;if(/goo\.gl|google\./.test(t))bring([]);})();
 window.addEventListener('pageshow',function(ev){if(ev.persisted){document.querySelectorAll('dialog[open]').forEach(function(x){x.close()});location.reload();}});
 """
