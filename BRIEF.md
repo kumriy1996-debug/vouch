@@ -139,12 +139,13 @@ How Vouch runs in the pilot, on any phone, with no WhatsApp and no sign-up. **No
 1. Opens `<PUBLIC_BASE_URL>/app`. One line says what Vouch is: "Send a friend somewhere you love. I’ll tell you when they love it." They type or say "V&O on Newbury for Alexandra, ask for Bona".
 2. Vouch answers with the card, and **Send to Alexandra** on it. The first time only, there's a line for their name.
 3. The button opens the phone's share sheet, so the rec arrives as a normal text from them, with a link (`/r/<id>`) and a preview ("Riya vouched for V&O Salon").
-4. The card becomes "Sent to Alexandra Zaoui", with **Edit** on it until the friend has been. Big news gets its own message: "Alexandra went to V&O Salon and loved it." The Home Screen hint waits until the second rec.
+4. The card becomes "Sent to Alexandra Zaoui", with **Edit** on it until the friend has been. Big news gets its own message: "Alexandra went to V&O Salon and loved it." The Home Screen hint waits until the second rec, or comes with the first one a friend sent them.
 
 **Friend** (no account, no name, nothing to install), also a chat
-1. Taps the link: the card from Riya, and two replies: **I’ll try it** or "Save for later". There is no "no": turning a friend down feels rude, so not answering is the no.
-2. I’ll try it: "When, do you think?" [This week] [This month]. **Open in Google Maps** stays on the card throughout.
-3. Save for later: one tap, and it's in their own Received list. Their phone remembers them, still with no sign-up.
+1. Taps the link: the card from Riya, **Open in Google Maps**, and one reply: "Save". Nobody is asked if or when they'll go (riya, Dec 27: "I don't like the do you think you'll try it thing").
+2. Save: one tap, and it's in their own Vouch, in the chat and in Received. Then, for someone new, a small profile (riya, Dec 27): "I’ve got it. And you are?" First name (filled in from what the sender called them), Email, **Done**, "Not now". The place is kept either way, there's no password, and people already on Vouch never see it. Then their chat, with the Home Screen hint. Email can't sign anyone back in until a domain and an email service are set up, so nothing on screen promises it.
+   If someone else saves the same link, say in a group chat, they get their own copy, and the sender sees them too.
+3. Someone who already uses Vouch has nothing to tap: "I’ve got it. It’s in your Vouch." iPhones open links in Safari, never in a Home Screen app, so the rec is also waiting in their chat there.
 4. When they come back a day or more later, or through the sender's nudge: "Did you make it?" [Loved it] [It was fine] [Not yet]. The three look the same on purpose, so the answers stay honest.
 5. **Vouch for a place** makes them a sender.
 
@@ -162,11 +163,11 @@ How Vouch runs in the pilot, on any phone, with no WhatsApp and no sign-up. **No
 
 **Copy and forward.** Press and hold anything in the chat (right-click on a computer) for a small menu: Copy, Forward. Nothing shows until then. A message is copied or shared as its words. Copying a rec gives the place, your words and its Google Maps link, never the friend's own link. Forwarding a rec asks "Who’s V&O Salon for?", with up to three friends to tap, and makes a new card for them, so you hear back from the right person. A friend's words aren't passed on as yours.
 
-**Recs page.** Two tabs with counts, **Vouched** and **Received**, then the city, the friends' faces and the kinds of place (each only when there's a choice to make). The icon opens the filters: City, Neighborhood, Type, and Sent to (or From). **Share this list** shares what's showing. It opens on all places (or the city, if they're all in one), so the list matches the count. Only kinds, neighborhoods and friends found there are offered, and a filter that would leave the page empty is dropped: an empty page looks like lost recs. Recs a browser opened before its owner started their own Vouch are in Received from the start.
+**Recs page.** Two tabs with counts, **Vouched** and **Received**, then the city, the friends' faces and the kinds of place (each only when there's a choice to make). The icon opens the filters: City, Neighborhood, Type, and Sent to (or From). **Share this list** shares what's showing. It opens on all places (or the city, if they're all in one), so the list matches the count. Only kinds, neighborhoods and friends found there are offered, and with a friend picked, only their kinds, and the rows don't repeat "from Simone", and a filter that would leave the page empty is dropped: an empty page looks like lost recs. Recs a browser opened before its owner started their own Vouch are in Received from the start.
 
-**When Vouch asks "Did you make it?"** The friend sets the timing. If they use Vouch, it asks them in their own chat. It can't text the others, so it gives the sender a ready-made text: "Has Alexandra been to V&O Salon?" **Ask Alexandra**.
-- This week: after 7 days. This month: after 30. No answer: 7 days for restaurants, coffee and bars, 30 for the rest. At most two nudges from the sender per rec.
-- Save for later: never chased. If they leave an email, Vouch reminds them once, after 30 days.
+**When Vouch asks "Did you make it?"** The kind of place sets the timing. If they use Vouch, it asks them in their own chat. It can't text the others, so it gives the sender a ready-made text: "Has Alexandra been to V&O Salon?" **Ask Alexandra**.
+- 7 days for restaurants, coffee and bars, 30 for the rest, saved or not. After "Not yet", the same wait again. At most two nudges from the sender per rec.
+- If a friend who saved it leaves an email, Vouch reminds them once, after 30 days.
 - The sender is never told "It was fine", only that the friend went.
 - A friend who left an email is asked by Vouch, by email, instead of by the sender.
 
@@ -188,10 +189,10 @@ How Vouch runs in the pilot, on any phone, with no WhatsApp and no sign-up. **No
 App copy:
 - First screen, and an empty chat: the check mark and "Send a friend somewhere you love. I’ll tell you when they love it.", centered and alone. It leaves with the first message. Text box: "A place, and who it’s for", then "Message" once they've sent two. Quiet link, only with email on: "Been here before"
 - On a card to send: "Who’s it from?", **Send to Alexandra**, "By continuing, you accept the privacy policy." (`/privacy`, a draft for a lawyer to read before the pilot), "Edit"
-- For a sent rec: "Sent to Alexandra Zaoui", then "Alexandra opened your rec" / "Alexandra wants to try it" / "Alexandra says this week" (or "this month") / "Alexandra saved it for later"
+- For a sent rec: "Sent to Alexandra Zaoui", then "Alexandra opened your rec" / "Alexandra saved it"
 - News: "Has Alexandra been to V&O Salon?" **Ask Alexandra** / "Alexandra went to V&O Salon." / "Good call. Alexandra went to V&O Salon and loved it.", both with "Verified recs. Friends who went because of you" and the count
 - After the first send, only with email on: "Want me to write when Alexandra goes?"
-- Friend: **I’ll try it**, "Save for later" / "When, do you think?" → "Enjoy it." / "I’ve got it." (and with email on, "Want a reminder?") / "Did you make it?" → "Riya will love that." or "Good to know.", then "Where do you send everyone?" / after "Not yet": "No rush. When, do you think?"
+- Friend: "Save" → "I’ve got it. And you are?" First name, Email, **Done**, "Not now" / already on Vouch: "I’ve got it. It’s in your Vouch." / "Did you make it?" → "Riya will love that." or "Good to know.", then "Where do you send everyone?" / after "Not yet": "No rush."
 - Edit, until the friend has been: "What did I get wrong?" Place, For, In your words, **Save**, "Back", "Take it back". Changing who it's for turns it back into a card to send. A deleted rec's link says "This one’s gone."
 - Trouble: "Give me a place and a person. I’ll take it from there." / "I can’t hear voice notes yet. Type it for now." / "That one got away from me. Send it again?"
 - Voice: "That was quick. Tap the mic, talk, then tap the arrow." / "I didn’t hear anything. Try again, a little closer." / "I can’t hear you yet. Allow the microphone for this page, or type it." / "This browser can’t record. Type it instead."
