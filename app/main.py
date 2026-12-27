@@ -197,9 +197,27 @@ def open_rec(rec_id: str, request: Request, went: str = ""):
     if webapp.is_app_rec(r):
         webapp.claim(r, request.cookies.get("vouch", ""))  # a friend who also uses Vouch: it lands in their Received
         sender = db.user(r["sender"])
-        return HTMLResponse(webapp.friend_page(db.rec(rec_id), sender["name"] if sender else "", PUBLIC_BASE_URL, viewer=viewer,
+        page = HTMLResponse(webapp.friend_page(db.rec(rec_id), sender["name"] if sender else "", PUBLIC_BASE_URL, viewer=viewer,
                                                known=bool(viewer and viewer["agreed_at"]), ask_visit=bool(went)))
+        if not viewer:  # so it's waiting for them if they start their own Vouch later
+            seen = [rec_id] + [i for i in _opened(request) if i != rec_id]
+            page.set_cookie("opened", ".".join(seen[:20]), max_age=60 * 60 * 24 * 365, httponly=True, samesite="lax", secure=PUBLIC_BASE_URL.startswith("https"))
+        return page
     return RedirectResponse(r["maps_url"], status_code=302)
+
+
+def _opened(request):
+    return [i for i in request.cookies.get("opened", "").split(".") if i][:20]
+
+
+def _new_user(request):
+    """Someone new, with the recs this browser opened before they started already in their Received."""
+    u = webapp.new_user()
+    for rec_id in _opened(request):
+        r = db.rec(rec_id)
+        if r and webapp.is_app_rec(r):
+            webapp.claim(r, u["token"])
+    return u
 
 
 def _friend(rec_id, request):
@@ -215,7 +233,7 @@ def rec_answer(rec_id: str, request: Request, a: str = Form("")):
     """One tap from the friend: when they might go, or how it was. No account needed."""
     r, viewer = _friend(rec_id, request)
     if a == "someday" and not viewer:  # saving a place gives them somewhere to find it again
-        viewer = webapp.new_user()
+        viewer = _new_user(request)
     if viewer:
         webapp.claim(r, viewer["token"])
         webapp.agree(viewer)
@@ -230,7 +248,7 @@ def rec_answer(rec_id: str, request: Request, a: str = Form("")):
 def rec_save(rec_id: str, request: Request, email: str = Form("")):
     """The friend keeps the place. That makes them a Vouch user, still with nothing to fill in."""
     r, viewer = _friend(rec_id, request)
-    viewer = viewer or webapp.new_user()
+    viewer = viewer or _new_user(request)
     webapp.agree(viewer)
     webapp.claim(r, viewer["token"])
     if email.strip():
@@ -378,11 +396,11 @@ def app_start(request: Request):
 
 
 @app.post("/app/start")
-def app_start_post(text: str = Form("")):
+def app_start_post(request: Request, text: str = Form("")):
     """Their first rec. No sign-up: the name comes later, on the card, when they send it."""
     if not text.strip():
         return HTMLResponse(webapp.start_page())
-    u = webapp.new_user()
+    u = _new_user(request)
     webapp.handle(u, text[:500])
     return _remember(RedirectResponse(f"/app/u/{u['token']}", status_code=303), u["token"])
 
