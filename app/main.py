@@ -262,33 +262,29 @@ def rec_save(rec_id: str, request: Request, name: str = Form(""), email: str = F
 
 
 @app.get("/photo/{rec_id}")
-def photo(rec_id: str):
+def photo(rec_id: str, small: bool = False):
     r = db.rec(rec_id)
     if not r or not r["photo_name"]:
         raise HTTPException(404)
-    url = services.photo_url(r["photo_name"])
+    url = services.photo_url(r["photo_name"], 240 if small else 800)
     if not url:
         raise HTTPException(404)
     return RedirectResponse(url, status_code=302, headers={"Cache-Control": "private, max-age=3600"})  # Google charges per lookup
 
 
 @app.get("/me/{token}", response_class=HTMLResponse)
-def my_page(token: str, request: Request, city: str = "", area: str = "", cat: str = ""):
-    u = db.user_by_token(token) or _404()
-    return pages.vouched_page(u, PUBLIC_BASE_URL, city or None, area, cat, frm=request.query_params.get("from", ""))
+def my_page(token: str, request: Request):
+    return pages.recs_page(db.user_by_token(token) or _404(), PUBLIC_BASE_URL, request.query_params)
 
 
 @app.get("/me/{token}/received", response_class=HTMLResponse)
-def my_received(token: str, city: str = "", area: str = "", cat: str = "", request: Request = None):
-    u = db.user_by_token(token) or _404()
-    frm = request.query_params.get("from", "") if request else ""
-    return pages.received_page(u, PUBLIC_BASE_URL, city or None, area, cat, frm)
+def my_received(token: str, request: Request):
+    return pages.recs_page(db.user_by_token(token) or _404(), PUBLIC_BASE_URL, request.query_params, received=True)
 
 
 @app.get("/l/{token}", response_class=HTMLResponse)
-def shared_list(token: str, city: str = "", area: str = "", cat: str = ""):
-    u = db.user_by_share_token(token) or _404()
-    return pages.public_list_page(u, city, area, cat)
+def shared_list(token: str, request: Request):
+    return pages.public_list_page(db.user_by_share_token(token) or _404(), request.query_params)
 
 
 @app.get("/admin", response_class=HTMLResponse)
@@ -425,17 +421,13 @@ def app_chat(token: str):
 
 
 @app.get("/app/u/{token}/recs", response_class=HTMLResponse)
-def app_recs(token: str, request: Request, city: str = "", area: str = "", cat: str = ""):
-    u = _app_user(token)
-    return pages.vouched_page(u, PUBLIC_BASE_URL, city or None, area, cat, root=f"/app/u/{token}/recs",
-                              back=f"/app/u/{token}", frm=request.query_params.get("from", ""))
+def app_recs(token: str, request: Request):
+    return pages.recs_page(_app_user(token), PUBLIC_BASE_URL, request.query_params, root=f"/app/u/{token}/recs", back=f"/app/u/{token}")
 
 
 @app.get("/app/u/{token}/recs/received", response_class=HTMLResponse)
-def app_recs_received(token: str, request: Request, city: str = "", area: str = "", cat: str = ""):
-    u = _app_user(token)
-    return pages.received_page(u, PUBLIC_BASE_URL, city or None, area, cat, request.query_params.get("from", ""),
-                               root=f"/app/u/{token}/recs", back=f"/app/u/{token}")
+def app_recs_received(token: str, request: Request):
+    return pages.recs_page(_app_user(token), PUBLIC_BASE_URL, request.query_params, received=True, root=f"/app/u/{token}/recs", back=f"/app/u/{token}")
 
 
 @app.get("/app/u/{token}/log", response_class=HTMLResponse)

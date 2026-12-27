@@ -48,6 +48,10 @@ CREATE TABLE IF NOT EXISTS messages (     -- direction: in | out | found (rec id
 CREATE TABLE IF NOT EXISTS events (
     id INTEGER PRIMARY KEY AUTOINCREMENT, rec_id TEXT, kind TEXT, user_agent TEXT, created_at TEXT
 );
+CREATE INDEX IF NOT EXISTS recs_sender ON recs(sender, created_at);
+CREATE INDEX IF NOT EXISTS recs_recipient ON recs(recipient, created_at);
+CREATE INDEX IF NOT EXISTS events_rec ON events(rec_id, kind);
+CREATE INDEX IF NOT EXISTS messages_phone ON messages(phone);
 """
 
 

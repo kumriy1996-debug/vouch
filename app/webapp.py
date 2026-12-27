@@ -710,6 +710,12 @@ def went_card(r, verified):
            f'<div class="n"><span>Verified recs<br>Friends who went because of you</span><b>{verified}</b></div></div>'
 
 
+def lately(whose, phone):
+    """The recs with the latest news, oldest first. The chat shows 40 things, so it never needs more than these."""
+    latest = "MAX(created_at, COALESCE(opened_at,''), COALESCE(plan_at,''), COALESCE(answered_at,''))"
+    return sorted(db.q(f"SELECT *, rowid AS n FROM recs WHERE {whose} ORDER BY {latest} DESC, rowid DESC LIMIT 200", (phone,)), key=lambda r: (r["created_at"], r["n"]))
+
+
 def timeline(u, base_url):
     """Your chat with Vouch: what was said, the recs you made, and news about them, in the order it happened."""
     phone, items = u["phone"], []
@@ -724,10 +730,10 @@ def timeline(u, base_url):
                 items.append((m["created_at"], 0, m["id"], card(r, who, open_it, hold(r, mine))))
         else:
             items.append((m["created_at"], 0, m["id"], f'<div class="{"me" if m["direction"] == "in" else "vo"}">{e(m["text"])}</div>'))
-    recs = db.q("SELECT * FROM recs WHERE sender=? ORDER BY created_at, rowid", (phone,))
+    recs = lately("sender=?", phone)
     unsent = [r["id"] for r in recs if not was_shared(r["id"])]
     went = sorted((r["answered_at"], r["id"]) for r in recs if r["answer"] in db.WENT)
-    verified = {rec_id: n for n, (_, rec_id) in enumerate(went, 1)}  # the count as it stood after each visit
+    verified = {rec_id: n for n, (_, rec_id) in enumerate(went, db.verified_count(phone) - len(went) + 1)}  # the count as it stood after each visit
     for n, r in enumerate(recs):
         link = f"{base_url}/r/{r['id']}"
         to, place = e(first(friend_name(r))), e(r["business"])
@@ -744,7 +750,7 @@ def timeline(u, base_url):
             ask = {"url": link + "?went=1", "text": f"Did you make it to {r['business']}?", "id": r["id"], "nudge": 1}
             items.append((db.iso(due), 4, n, f'<div class="vo">Has {to} been to {place}?</div><div class="replies">{share_button(f"Ask {first(friend_name(r))}", ask, "reply")}</div>'))
     # Recs friends sent you land here too, whichever browser the link opened in, and Vouch asks you directly.
-    for n, r in enumerate(db.q("SELECT * FROM recs WHERE recipient=? AND sender LIKE 'app:%'", (phone,))):
+    for n, r in enumerate(lately("recipient=? AND sender LIKE 'app:%'", phone)):
         sender = db.user(r["sender"])
         who = first(sender["name"] if sender else "") or "A friend"
         items.append((r["opened_at"] or r["created_at"], 5, n, card(r, who, maps_button(r, "btn soft"), hold(r, False))))
@@ -865,7 +871,7 @@ def chat_page(u, base_url):
 <script>{FIT}
 var T={json.dumps(token)}, busy=false;
 function typing(){{return [].some.call(log.querySelectorAll('input'),function(i){{return i.value||i===document.activeElement;}});}}
-function refresh(now){{if(busy||(now!==true&&(typing()||held)))return Promise.resolve();return fetch('/app/u/'+T+'/log').then(function(r){{return r.text()}}).then(function(h){{
+function refresh(now){{if(document.hidden||busy||(now!==true&&(typing()||held)))return Promise.resolve();return fetch('/app/u/'+T+'/log').then(function(r){{return r.text()}}).then(function(h){{
  if(h!==log.dataset.h){{var b=log.scrollHeight-log.scrollTop-log.clientHeight<80;log.innerHTML=h;log.dataset.h=h;times();if(b)down();}}}});}}
 function bubble(cls,text){{var d=document.createElement('div');d.className=cls;d.textContent=text;log.appendChild(d);down();return d;}}
 function post(body,dots){{busy=true;dots=dots||bubble('vo typing','•••');
