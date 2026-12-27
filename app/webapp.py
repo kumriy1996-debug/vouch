@@ -533,10 +533,15 @@ def share_button(label, share, cls="btn"):
     return f"<button class=\"{cls}\" onclick='share({e(json.dumps(share))}, this)'>{e(label)}</button>"
 
 
+def share_text(r):
+    """What goes above the link, in the sender's voice, so a friend never gets a bare address."""
+    return " ".join(x for x in (f"I vouch for {r['business']}.", r["note"]) if x)
+
+
 def draft(r, u, link, newest):
     """A rec you haven't sent yet: the card your friend will get, with a button to send it."""
     to = first(friend_name(r))
-    send = share_button(f"Send to {to}", {"url": link, "text": f"“{r['note']}”" if r["note"] else "", "id": r["id"]}, "btn" if newest else "btn soft")
+    send = share_button(f"Send to {to}", {"url": link, "text": share_text(r), "id": r["id"]}, "btn" if newest else "btn soft")
     if u["name"]:
         return card(r, first(u["name"]), send + f'<a class="quiet" href="/app/u/{e(u["token"])}/rec/{e(r["id"])}">Edit</a>')
     name = '<input class="line name" placeholder="Who’s it from?" aria-label="Your first name" autocomplete="given-name" maxlength="40">'
@@ -697,7 +702,7 @@ function share(s,btn){{
  var done=function(){{var d=new FormData();d.append('name',name);if(s.nudge)d.append('nudge','1');
   fetch('/app/u/'+T+'/shared/'+s.id,{{method:'POST',body:d}}).then(function(){{refresh(true);}});}};
  if(navigator.share){{navigator.share({{text:s.text,url:s.url}}).then(done).catch(function(){{}});return;}}
- (navigator.clipboard?navigator.clipboard.writeText((s.text?s.text+' ':'')+s.url):Promise.resolve()).then(function(){{btn.textContent='Link copied';done();}});}}
+ (navigator.clipboard?navigator.clipboard.writeText(s.text+'\\n'+s.url):Promise.resolve()).then(function(){{btn.textContent='Link copied';done();}});}}
 {RECORDER_JS}var standalone=window.navigator.standalone||matchMedia('(display-mode: standalone)').matches;
 if({json.dumps(regular)}&&!standalone&&/iPhone|iPad/.test(navigator.userAgent))document.getElementById('hint').hidden=false;
 if('serviceWorker' in navigator)navigator.serviceWorker.register('/app/sw.js',{{scope:'/app/'}}).catch(function(){{}});

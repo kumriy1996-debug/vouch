@@ -3,8 +3,11 @@
 Run:  pytest -q
 """
 
+import html
 import importlib
+import json
 import os
+import re
 import sys
 import tempfile
 
@@ -441,6 +444,17 @@ def app_user_with_rec(env, shared=True):
         c.post(f"{path}/shared/{rec_id}")
     c.cookies.clear()  # from here on, the friend's phone
     return c, path, rec_id
+
+
+def test_a_shared_link_never_goes_out_bare(env):
+    c, path, rec_id = app_user_with_rec(env, shared=False)
+    share = re.search(r"share\((\{.*?\}), this\)", html.unescape(c.get(path + "/log").text)).group(1)
+    r = env.db.rec(rec_id)
+    assert r["note"] and json.loads(share)["text"] == f"I vouch for {r['business']}. {r['note']}"
+    env.db.x("UPDATE recs SET note='' WHERE id=?", (rec_id,))
+    assert f"\"I vouch for {r['business']}.\"" in html.unescape(c.get(path + "/log").text)  # nothing said: still a line
+    c.post(f"{path}/shared/{rec_id}")
+    assert "Where I send everyone in Boston." in c.get(path + "/recs").text
 
 
 def test_shared_list_does_not_give_away_the_private_link(env):
