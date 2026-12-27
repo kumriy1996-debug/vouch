@@ -80,7 +80,7 @@ Design reference: the Design canvas "Vouch: sending a rec" (screens 1–6) and t
 **The friend who remembers.** Everyone has one: they know who told you about that salon, they pass it on, and they ask how it went. They have taste but never push it on you. Vouch is a voice, not a character: no face, no backstory, no nickname, and it never pretends to be a person.
 
 Three words: **warm, dry, discreet.**
-- **Warm.** Talks like a text from someone who likes you. "Who should I say it’s from?" Says "I".
+- **Warm.** Talks like a text from someone who likes you. "Want me to hold on to it?" Says "I".
 - **Dry.** One light touch, then out of the way. "Riya will love that." Never a joke that makes you stop.
 - **Discreet.** Gives the credit to the person who sent the rec. Never says who thought a place was only fine.
 
@@ -134,18 +134,18 @@ Why this and not a joker: warm chatbots do a little better than blunt ones, but 
 How Vouch runs in the pilot, on any phone, with no WhatsApp and no sign-up. **Nobody is asked for anything before they've got something out of Vouch.**
 
 **Sender**
-1. Opens `<PUBLIC_BASE_URL>/app` and sees one box. Types or says "V&O on Newbury for Alexandra, ask for Bona".
-2. Vouch shows the rec card. The first time only, Vouch asks "Who should I say it’s from?" above the button.
+1. Opens `<PUBLIC_BASE_URL>/app`: one question and one text box. Types or says "V&O on Newbury for Alexandra, ask for Bona".
+2. The rec fills the screen exactly as Alexandra will see it, with **Send to Alexandra**. The first time only, there's a line for their name.
 3. The button opens the phone's share sheet, so the rec arrives as a normal text from them, with a link (`/r/<id>`) and a preview ("Riya vouched for V&O Salon").
-4. After the first send: "Want me to write when Alexandra goes?" and an email box (only once an email service is set up). The Home Screen hint waits until the second rec has been sent.
-5. The chat shows what happens next: opened, plans to go, "Good call." Their chat lives at a secret link (`/app/u/<token>`).
+4. After that the chat is a short list: each place, and the latest news in one line. Tapping one edits it, until the friend has been. The Home Screen hint waits until the second rec.
 
-**Friend** (no account, no name, nothing to install)
-1. Taps the link: one calm page, not a chat. The place, Riya's words, **Open in Google Maps**, and one question: "Think you’ll go?" [This week] [This month] [Someday] [Not for me].
-2. When they come back a day or more later, or through the sender's nudge: "Did you make it?" [Yes] [Not yet], then "How was it?" [Loved it] [Fine] [Not for me]. "I’ve been" gets there sooner, once they've said when. "Not yet" asks "Think you’ll go?" again.
-3. Then **Vouch for a place**, which keeps this one and makes them a sender.
+**Friend** (no account, no name, nothing to install), one decision per screen
+1. Taps the link: photo, "Riya vouched for", the place, her words. The neighborhood is the link to Google Maps. **I’d go**, or "Not for me".
+2. "When, do you think?" [This week] [This month] [Someday]. Then **Open in Google Maps**, or for Someday, **Keep it**.
+3. When they come back a day or more later, or through the sender's nudge: "Did you make it?" **Yes** or "Not yet". Then "How was it?" [Loved it] [Fine] [Not for me].
+4. **Vouch for a place**, which keeps this one and makes them a sender.
 
-**When Vouch asks "Did you make it?"** The friend sets the timing. Vouch can't text them, so it gives the sender a ready-made text: **Ask Alexandra**.
+**When Vouch asks "Did you make it?"** The friend sets the timing. Vouch can't text them, so it gives the sender a ready-made text: **Ask**, next to the rec.
 - This week: after 7 days. This month: after 30. No answer: 7 days for restaurants, coffee and bars, 30 for the rest. At most two asks per rec.
 - Someday: never chased. They can save the place, and if they leave an email Vouch reminds them once, after 30 days.
 - Not for me: never asked. The sender isn't told, and isn't told about "Fine" or a "Not for me" after a visit either. They only see that the friend went.
@@ -157,18 +157,22 @@ How Vouch runs in the pilot, on any phone, with no WhatsApp and no sign-up. **No
 
 `APP_DAY_HOURS` (default 24) is the length of a "day" for all of this; `0.001` makes a week pass in about 25 seconds. `CHECKIN_DELAY_HOURS` only affects WhatsApp and Telegram.
 
-How the screens look: white, no chat bubbles from Vouch. Vouch speaks in plain text, you speak in a grey bubble, and a rec is the only thing in a card. Each sent rec shows only its latest news, never a trail of updates. Filters appear only when there's something to filter.
+**How the screens look.** Take away until only the next decision is left.
+- One decision per screen, one black button. Anything else is quiet grey text, one at most.
+- Three text sizes: 34 for the one thing that matters, 17 to read, 13 for small print. Two weights (400, 600). Black and one grey. Apple's own font on iPhone, Inter elsewhere.
+- No bubbles for Vouch, no borders, no lines, no shadows. Space does the separating. The photo is the only decoration.
+- A rec shows only its latest news. Filters appear only when there's something to filter.
 
 App copy:
 - First screen, and an empty chat: "Where do you send everyone?" Text box: "A place, and who it’s for". Quiet link, only with email on: "Been here before"
-- New rec: the card ("You vouched for", which turns into "Riya vouched for" as they type), "Who should I say it’s from?", **Send to Alexandra**, and the consent line "By continuing, you agree to how Vouch uses your recs." (links to `/privacy`, a draft for a lawyer to read before the pilot)
-- Sent rec, latest news only: "It’s with Alexandra. I’ll tell you when there’s news." / "Alexandra opened it." / "Alexandra says this week." (or "this month", "is keeping it for someday") / "Alexandra hasn’t made it yet." / "Alexandra might have been by now." **Ask Alexandra** / "Good call. Alexandra went and loved it." / "Alexandra went."
+- Before sending: "You vouched for" (turns into "Riya vouched for" as they type), "Who’s it from?", **Send to Alexandra**, "By continuing, you accept the privacy policy." (`/privacy`, a draft for a lawyer to read before the pilot), "Edit"
+- Latest news on a rec: "It’s with Alexandra." / "Alexandra opened it." / "Alexandra wants to go." / "Alexandra says this week." (or "this month", "someday") / "Alexandra hasn’t been yet." / "Has Alexandra been?" **Ask** / "Alexandra went." / "Alexandra loved it." When that's the newest thing: "Good call. Alexandra loved V&O Salon."
 - After the first send, only with email on: "Want me to write when Alexandra goes?"
-- Friend: "Think you’ll go?" → "Enjoy it. Riya will want to hear." / "No rush. Want me to hold on to it?" **Keep it**, then "I’ve got it. It’ll be here when you want it." / "Fair enough." Later "Did you make it?" → "How was it?" → "Riya will love that." or "Good to know. I’ll tell Riya you went.", then "Now you. Where do you send everyone?" **Vouch for a place**. After "Not yet": "Still thinking you’ll go?" Quiet links, one at most: "I’ve been", "Changed my mind"
-- Edit, until the friend has been: "What did I get wrong?" Place, For, In your words, **Save**, "Back", "Take it back". Changing who it's for turns it back into a card to send. A deleted rec's link says "This one’s gone. Whoever sent it took it back."
+- Friend: "I’d go", "Not for me" → "Fair enough." ("Changed my mind") / "When, do you think?" → "Enjoy it." or "Want me to hold on to it?" **Keep it** → "I’ve got it." / "Did you make it?" → "How was it?" → "Riya will love that." or "Good to know." / after "Not yet": "No rush. When, do you think?"
+- Edit, until the friend has been: "What did I get wrong?" Place, For, In your words, **Save**, "Back", "Take it back". Changing who it's for turns it back into a card to send. A deleted rec's link says "This one’s gone."
 - Trouble: "Give me a place and a person. I’ll take it from there." / "I can’t hear voice notes yet. Type it for now." / "That one got away from me. Send it again?"
 - Empty lists: "Nothing here yet. I’m listening." / "Nothing yet. Good friends are on it."
-- Home Screen hint (iPhone, in Safari only): "Keep me on your Home Screen. Tap Share, then Add to Home Screen."
+- Home Screen hint (iPhone, in Safari only): "Keep me close: Share, then Add to Home Screen."
 - Emails: "Your Vouch link", "Did you make it to V&O Salon?", "Still want to try V&O Salon?", "Alexandra went to V&O Salon". Each ends with a "Stop emails" link.
 
 Rules worth knowing:

@@ -36,8 +36,9 @@ ASK = "A place, and who it’s for"
 NOT_UNDERSTOOD = "Give me a place and a person. I’ll take it from there."
 NO_VOICE = "I can’t hear voice notes yet. Type it for now."
 TROUBLE = "That one got away from me. Send it again?"
-AGREE = 'By continuing, you agree to <a href="/privacy">how Vouch uses your recs</a>.'
-PLANS = {"week": "This week", "month": "This month", "someday": "Someday", "no": "Not for me"}
+AGREE = 'By continuing, you accept the <a href="/privacy">privacy policy</a>.'
+PLANS = {"yes": "I’d go", "week": "This week", "month": "This month", "someday": "Someday", "no": "Not for me"}
+WHEN = {k: PLANS[k] for k in ("week", "month", "someday")}
 VISIT = {"went": "Yes", "not_yet": "Not yet"}
 RATINGS = {"loved": "Loved it", "fine": "Fine", "not_for_me": "Not for me"}
 
@@ -241,80 +242,66 @@ def send_due_emails(base_url):
 
 # ---------------------------------------------------------------- html
 
+FONT = "-apple-system,BlinkMacSystemFont,Inter,'Segoe UI',sans-serif"  # San Francisco on iPhone, Inter elsewhere
+# Type: 34 for the one thing that matters, 17 to read, 13 for the small print. Two weights. Black and one grey.
 CSS = """
 *{box-sizing:border-box}html,body{margin:0;height:100%;overflow-x:hidden}
 body.chat{position:fixed;inset:0;overflow:hidden;overscroll-behavior:none}
-body{background:#FFF;color:#111;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%}
-a{color:#111;text-decoration:none}button{font-family:inherit;color:#111;cursor:pointer}input{border-radius:0;-webkit-appearance:none}
+body{background:#FFF;color:#111;font:400 17px/1.4 FONT;letter-spacing:-.01em;-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%}
+a{color:#111;text-decoration:none}button,input{font:inherit;letter-spacing:inherit;color:#111}button{cursor:pointer}input{border-radius:0;-webkit-appearance:none}
 [hidden]{display:none!important}
+h1{font-size:34px;font-weight:600;letter-spacing:-.03em;line-height:1.12;margin:0}
+p{margin:0}
+.grey{color:#6E6E73}
+.small,.agree{font-size:13px;color:#6E6E73;letter-spacing:0}.agree{text-align:center}.agree a{color:inherit;text-decoration:underline}
 .seal{width:28px;height:28px;border-radius:14px;background:#111;display:flex;align-items:center;justify-content:center;flex-shrink:0}
-.seal.s{width:20px;height:20px}
+.btn{display:flex;align-items:center;justify-content:center;width:100%;height:52px;border:none;border-radius:26px;background:#111;color:#FFF;font-weight:600}
+.quiet{display:block;border:none;background:none;padding:0;color:#6E6E73;text-align:center}
+.line{width:100%;height:48px;border:none;border-bottom:1px solid #D1D1D6;background:none;padding:0;outline:none}.line:focus{border-color:#111}
+::placeholder{color:#8E8E93;opacity:1}
 
-/* shared pieces */
-.btn{display:flex;align-items:center;justify-content:center;width:100%;height:50px;border:none;border-radius:25px;background:#111;color:#FFF;font-size:16px;font-weight:600}
-.btn.soft,.picks button{background:#F2F2F4;color:#111}
-.quiet{border:none;background:none;padding:0;font-size:15px;color:#6E6E73}
-.agree{font-size:12px;line-height:1.4;color:#6E6E73}.agree a{color:#6E6E73;text-decoration:underline}
-.line{width:100%;height:48px;border:none;border-bottom:1px solid #C7C7CC;background:none;padding:0;font:17px Inter,-apple-system,sans-serif;color:#111;outline:none}.line:focus{border-color:#111}
-.tile{width:48px;height:48px;border-radius:12px;background:#F2F2F4;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:600;object-fit:cover}
+/* a rec, as a page: what the friend sees, and what you see before sending */
+.app,.page{max-width:480px;margin:0 auto;height:100dvh;display:flex;flex-direction:column}
+.page{height:auto;min-height:100dvh}
+.hero{display:block;width:100%;flex:1 1 0;min-height:180px;object-fit:cover}
+.place{padding:28px 28px 0}.place:first-child{margin-top:auto}
+.place h1{margin:4px 0 14px}
+.place .map{display:block;margin-top:14px}
+.act{padding:32px 28px calc(env(safe-area-inset-bottom) + 24px);display:flex;flex-direction:column;gap:18px}
+.act form{display:flex;flex-direction:column;gap:18px}
+.three{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+.three button{height:52px;border:none;border-radius:16px;background:#F2F2F4;font-size:15px;font-weight:600;padding:0}
 
-/* the chat: Vouch speaks in plain text, you speak in a bubble */
-.app{max-width:480px;margin:0 auto;height:100dvh;overflow:hidden;display:flex;flex-direction:column}
-.head{display:flex;align-items:center;justify-content:space-between;padding:calc(env(safe-area-inset-top) + 14px) 24px 10px;font-size:15px;font-weight:500}
-.log{flex:1 1 0;min-height:0;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:16px 24px 20px;display:flex;flex-direction:column;gap:16px}
-.log:before{content:"";flex-grow:1}
-.log>*{flex-shrink:0}
-.when{font-size:12px;color:#6E6E73;margin-top:16px}
-.me{align-self:flex-end;max-width:82%;background:#F2F2F4;border-radius:20px;padding:11px 16px;font-size:16px;line-height:1.4;white-space:pre-wrap}.log>*+.me{margin-top:16px}
-.vo{font-size:17px;line-height:1.4}
-.vo form{display:flex;gap:12px;align-items:center}.vo form button{border:none;background:none;padding:0;font-size:15px;font-weight:600;white-space:nowrap}
-.hello{font-size:34px;font-weight:700;letter-spacing:-.035em;line-height:1.1;margin:0}
-.typing{color:#6E6E73;letter-spacing:2px}
-.draft{display:flex;flex-direction:column;gap:16px}
-.card{border:1px solid #E5E5EA;border-radius:22px;overflow:hidden}
-.card img{display:block;width:100%;height:150px;object-fit:cover}
-.card .in{padding:18px 20px 20px}
-.by{display:flex;justify-content:space-between;gap:12px;font-size:15px;color:#6E6E73}
-.card h2{margin:6px 0 0;font-size:26px;font-weight:700;letter-spacing:-.03em;line-height:1.12}
-.det{font-size:15px;color:#6E6E73;margin-top:5px}
-.quote{font-size:17px;margin-top:14px;line-height:1.4}
-.rec{display:flex;flex-direction:column;gap:12px}
-.row{display:flex;gap:12px;align-items:center}
-.row>div:not(.tile){flex-grow:1;min-width:0}.row b{display:block;font-size:16px;font-weight:600;letter-spacing:-.01em}.row small{display:block;font-size:14px;color:#6E6E73;margin-top:2px}
-.rec p{margin:0;font-size:17px;line-height:1.4}
-.good h3{margin:0;font-size:34px;font-weight:700;letter-spacing:-.035em}.good p{margin-top:4px}
-.foot{padding:8px 24px calc(env(safe-area-inset-bottom) + 16px)}
+/* the chat */
+.app{overflow:hidden}
+.head{display:flex;align-items:center;justify-content:space-between;padding:calc(env(safe-area-inset-top) + 16px) 28px 12px}
+.log{flex:1 1 0;min-height:0;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:16px 28px 28px;display:flex;flex-direction:column;gap:28px}
+.log:before{content:"";flex-grow:1}.log>*{flex-shrink:0}
+.me{align-self:flex-end;max-width:82%;background:#F2F2F4;border-radius:22px;padding:12px 18px;white-space:pre-wrap}
+.typing{color:#8E8E93;letter-spacing:2px}
+.row{display:flex;gap:16px;align-items:center}
+.row .txt{flex-grow:1;min-width:0}.row b{display:block;font-weight:600}
+.tile{width:52px;height:52px;border-radius:14px;background:#F2F2F4;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-weight:600;object-fit:cover}
+.pillbtn{border:none;border-radius:17px;height:34px;padding:0 16px;background:#F2F2F4;font-size:15px;font-weight:600}
+.good h1{margin-bottom:6px}
+.vo form{display:flex;gap:12px;align-items:center}.vo form button{border:none;background:none;padding:0;font-weight:600}
+.foot{padding:0 20px calc(env(safe-area-inset-bottom) + 20px)}
 .kb .foot{padding-bottom:10px}.kb .hint{display:none}
-.foot form{display:flex;align-items:center;background:#F2F2F4;border-radius:26px;padding:5px}
-.foot input{flex-grow:1;height:42px;border:none;background:none;padding:0 14px;font:16px Inter,-apple-system,sans-serif;color:#111;outline:none;min-width:0}
+.foot form{display:flex;align-items:center;background:#F2F2F4;border-radius:27px;padding:6px}
+.foot input{flex-grow:1;height:42px;border:none;background:none;padding:0 14px;outline:none;min-width:0}
 .mic{width:42px;height:42px;border-radius:21px;border:none;background:#111;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.foot input:placeholder-shown+.send{visibility:hidden}
 .mic.rec{background:#6E6E73}
-.hint{font-size:12px;color:#6E6E73;padding:10px 14px 0}
-
-/* what the friend sees */
-.friend{max-width:480px;margin:0 auto;min-height:100dvh;display:flex;flex-direction:column}
-.place{flex-grow:1;display:flex;flex-direction:column;justify-content:center;padding:32px 24px}
-.hero{display:block;width:100%;flex:1 1 0;min-height:150px;object-fit:cover}.hero+.place{flex-grow:0;padding:22px 24px}
-.hero+.place .btn{margin-top:20px}.hero+.place blockquote{margin-top:14px;font-size:19px}.hero+.place h1{font-size:34px;margin-top:8px}
-.from{display:flex;align-items:center;gap:8px;font-size:15px;color:#6E6E73}
-.friend h1{font-size:38px;font-weight:700;letter-spacing:-.035em;line-height:1.08;margin:12px 0 0}
-.friend .det{margin-top:8px}
-.friend blockquote{margin:24px 0 0;font-size:21px;line-height:1.4;letter-spacing:-.01em}
-.place .btn{margin-top:28px}
-.talk{border-top:1px solid #E5E5EA;padding:22px 24px calc(env(safe-area-inset-bottom) + 24px);display:flex;flex-direction:column;align-items:flex-start;gap:14px;min-height:196px}
-.talk h2{font-size:19px;font-weight:600;letter-spacing:-.015em;line-height:1.3;margin:0}
-.talk form{width:100%}.talk .line{margin-bottom:14px}
-.picks{display:grid;gap:8px;grid-template-columns:1fr 1fr}.picks.n3{grid-template-columns:1fr 1fr 1fr}
-.picks button{height:48px;border:none;border-radius:14px;font-size:15px;font-weight:600}
+.hint{padding:12px 14px 0;text-align:center}
+.log.solo{padding:0;gap:0}.log.solo:before{display:none}.log.solo+.foot{display:none}.log.solo .page{min-height:100%;width:100%;flex-grow:1}
 
 /* small pages: edit, privacy, lost link */
-.start{max-width:480px;margin:0 auto;min-height:100dvh;display:flex;flex-direction:column;justify-content:center;gap:20px;padding:32px 24px}
-.start h1{font-size:34px;font-weight:700;letter-spacing:-.035em;margin:0;line-height:1.1}
-.start h2{font-size:17px;font-weight:600;margin:0 0 4px}.start p{font-size:16px;color:#6E6E73;margin:0;line-height:1.45}
-.start form{display:flex;flex-direction:column;gap:20px}
-.start label{font-size:13px;color:#6E6E73}
+.start{max-width:480px;margin:0 auto;min-height:100dvh;display:flex;flex-direction:column;justify-content:center;gap:28px;padding:40px 28px}
+.start form{display:flex;flex-direction:column;gap:28px}
+.start label{font-size:13px;color:#6E6E73}.start label input{font-size:17px}
+.start h2{font-size:17px;font-weight:600;margin:0}.start section p{color:#6E6E73}
 .start nav{display:flex;justify-content:space-between}
-"""
+""".replace("FONT", FONT)
 
 CHECK = pages.CHECK
 MIC = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#FFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>'
@@ -327,7 +314,7 @@ def shell(title, body, head_extra="", body_class=""):
 <title>{e(title)}</title>{head_extra}
 <meta name="theme-color" content="#FFFFFF">
 <link rel="apple-touch-icon" href="/app/icon-180.png"><link rel="icon" href="/app/icon-192.png">
-<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap" rel="stylesheet">
 <style>{CSS}</style></head><body class="{body_class}">{body}</body></html>"""
 
 
@@ -343,9 +330,9 @@ if(vv){window.addEventListener('orientationchange',function(){full=0});vv.addEve
 def start_page():
     """The first screen is already the chat: Vouch asks, you answer."""
     lost = '<a class="quiet" href="/app/lost">Been here before</a>' if services.email_on() else ""
-    body = f"""<div class="app">{HEAD % lost}<div class="log" id="log"><h1 class="hello">{OPENER}</h1></div>
+    body = f"""<div class="app">{HEAD % lost}<div class="log" id="log"><h1>{OPENER}</h1></div>
 <div class="foot"><form method="post" action="/app/start"><input name="text" placeholder="{ASK}" aria-label="{ASK}" autocomplete="off" enterkeyhint="send" required maxlength="500">
-<button class="mic" aria-label="Send">{SEND}</button></form></div></div>
+<button class="mic send" aria-label="Send">{SEND}</button></form></div></div>
 <script>{FIT}
 document.querySelector('form').onsubmit=function(){{log.innerHTML='<div class="me"></div><div class="vo typing">•••</div>';
  log.firstChild.textContent=this.text.value;this.querySelector('button').disabled=true;}};
@@ -357,12 +344,12 @@ window.addEventListener('pageshow',function(ev){{if(ev.persisted)location.reload
 def lost_page(sent=False):
     form = """<form method="post" action="/app/lost"><input class="line" type="email" name="email" placeholder="Your email" aria-label="Your email" autocomplete="email" required maxlength="200">
 <button class="btn">Send my link</button></form>"""
-    return shell("Vouch", f"""<main class="start"><h1>{"Check your email." if sent else "Good to have you back."}</h1><p>{"If I know that address, your link is on its way." if sent else "Tell me your email and I’ll send your link."}</p>{"" if sent else form}</main>""")
+    return shell("Vouch", f"""<main class="start"><h1>{"Check your email." if sent else "Good to have you back."}</h1><p class="grey">{"If I know that address, your link is on its way." if sent else "Tell me your email and I’ll send your link."}</p>{"" if sent else form}</main>""")
 
 
 def email_off_page(done=False):
     form = '<form method="post"><button class="btn">Stop emails</button></form>'
-    return shell("Vouch", f"""<main class="start"><h1>{"Done." if done else "Too much?"}</h1><p>{"No more emails from me." if done else "I’ll stop writing and forget your address."}</p>{"" if done else form}</main>""")
+    return shell("Vouch", f"""<main class="start"><h1>{"Done." if done else "Too much?"}</h1><p class="grey">{"No more emails from me." if done else "I’ll stop writing and forget your address."}</p>{"" if done else form}</main>""")
 
 
 def edit_page(u, r):
@@ -377,7 +364,7 @@ def edit_page(u, r):
 
 
 def gone_page():
-    return shell("Vouch", '<main class="start"><h1>This one’s gone.</h1><p>Whoever sent it took it back.</p></main>')
+    return shell("Vouch", '<main class="start"><h1>This one’s gone.</h1></main>')
 
 
 def privacy_page():
@@ -397,82 +384,84 @@ def tile(r, cls="tile"):
 
 
 def details(r):
-    where = ", ".join(x for x in (r["address"].split(",")[0] if r["address"] else "", r["area"]) if x and x != "")
+    where = ", ".join(x for x in (r["address"].split(",")[0] if r["address"] else "", r["area"]) if x)
     return " · ".join(x for x in (r["category"], where) if x)
 
 
-def rec_card(r, sender_name, edit=""):
-    """The rec as the friend will see it."""
-    photo = f'<img src="/photo/{e(r["id"])}" alt="">' if r["photo_name"] else ""
-    note = f'<div class="quote">“{e(r["note"])}”</div>' if r["note"] else ""
-    det = f'<div class="det">{e(details(r))}</div>' if details(r) else ""
-    return f"""<div class="card">{photo}<div class="in"><div class="by"><span><i class="from-name" style="font-style:normal">{e(first(sender_name) or "You")}</i> vouched for</span>{edit}</div>
-<h2>{e(r["business"])}</h2>{det}{note}</div></div>"""
+def rec_page(r, sender_name, action, map_link=True, words=True):
+    """A rec as a full page: photo, who, the place, their words, then one thing to do.
+    The address is the way to Google Maps, so it doesn't need a button of its own."""
+    photo = f'<img class="hero" src="/photo/{e(r["id"])}" alt="">' if r["photo_name"] else ""
+    note = f'<p>“{e(r["note"])}”</p>' if r["note"] and words else ""
+    where = r["area"] or (r["address"].split(",")[0] if r["address"] else "") or "Map"
+    maps = f'<a class="map grey" href="{e(r["maps_url"])}">{e(where)} ›</a>' if map_link else ""
+    return f"""<div class="page">{photo}<div class="place"><p class="grey"><span class="from-name">{e(first(sender_name) or "You")}</span> vouched for</p>
+<h1>{e(r["business"])}</h1>{note}{maps}</div><div class="act">{action}</div></div>"""
 
 
-def share_button(label, share, soft=False):
-    return f"<button class=\"btn{' soft' if soft else ''}\" onclick='share({e(json.dumps(share))}, this)'>{e(label)}</button>"
+def share_button(label, share, cls="btn"):
+    return f"<button class=\"{cls}\" onclick='share({e(json.dumps(share))}, this)'>{e(label)}</button>"
 
 
-def draft(r, u, link, edit):
-    """A rec you haven't sent yet: the card, one question if we don't know your name, one button."""
+def draft(r, u, link):
+    """A rec you haven't sent yet fills the screen, exactly as the friend will see it."""
     to = first(friend_name(r))
     send = share_button(f"Send to {to}", {"url": link, "text": f"“{r['note']}”" if r["note"] else "", "id": r["id"]})
-    ask = "" if u["name"] else '<div class="vo">Who should I say it’s from?<input class="line name" placeholder="Your first name" aria-label="Your first name" autocomplete="given-name" maxlength="40"></div>'
-    return f'<div class="draft">{rec_card(r, u["name"], edit)}{ask}{send}{"" if u["name"] else f"""<div class="agree">{AGREE}</div>"""}</div>'
+    name, agree_line = "", ""
+    if not u["name"]:
+        name = '<input class="line name" placeholder="Who’s it from?" aria-label="Your first name" autocomplete="given-name" maxlength="40">'
+        agree_line = f'<div class="agree">{AGREE}</div>'
+    edit = f'<a class="quiet" href="/app/u/{e(u["token"])}/rec/{e(r["id"])}">Edit</a>'
+    return rec_page(r, u["name"], name + send + (agree_line or edit), map_link=False)
 
 
 def news(r, link):
-    """The latest on a sent rec, as (when, html): one line from Vouch, never a trail of them."""
-    to, place = e(first(friend_name(r))), e(r["business"])
+    """The latest on a sent rec: (when, one line from Vouch, something to tap)."""
+    to = e(first(friend_name(r)))
     if r["answer"] == "loved":
-        return r["answered_at"], f'<div class="good"><h3>Good call.</h3><p>{to} went and loved it.</p></div>'
+        return r["answered_at"], f"{to} loved it.", ""
     if r["answer"] in db.WENT:
-        return r["answered_at"], f"<p>{to} went.</p>"
+        return r["answered_at"], f"{to} went.", ""
     due = None if friend_gets_email(r) else ask_at(r)
     if due and db.now() >= due:
         ask = {"url": link + "?went=1", "text": f"Did you make it to {r['business']}?", "id": r["id"], "nudge": 1}
-        return db.iso(due), f"<p>{to} might have been by now.</p>" + share_button(f"Ask {first(friend_name(r))}", ask, soft=True)
-    if r["plan"] in ("week", "month", "someday"):
-        return r["plan_at"], {"week": f"<p>{to} says this week.</p>", "month": f"<p>{to} says this month.</p>",
-                              "someday": f"<p>{to} is keeping it for someday.</p>"}[r["plan"]]
+        return db.iso(due), f"Has {to} been?", share_button("Ask", ask, "pillbtn")
+    if r["plan"] in ("yes", "week", "month", "someday"):
+        return r["plan_at"], {"yes": f"{to} wants to go.", "week": f"{to} says this week.", "month": f"{to} says this month.", "someday": f"{to} says someday."}[r["plan"]], ""
     if r["answer"] == "not_yet":
-        return r["answered_at"], f"<p>{to} hasn’t made it yet.</p>"
+        return r["answered_at"], f"{to} hasn’t been yet.", ""
     if r["opened_at"]:
-        return r["opened_at"], f"<p>{to} opened it.</p>"
-    return r["created_at"], f"<p>It’s with {to}. I’ll tell you when there’s news.</p>"
+        return r["opened_at"], f"{to} opened it.", ""
+    return r["created_at"], f"It’s with {to}.", ""
 
 
 def timeline(u, base_url):
-    """Your Vouch chat, built from what you said and the latest on each rec."""
-    items = []  # (time, html)
-    for m in db.q("SELECT * FROM messages WHERE phone=? ORDER BY id", (u["phone"],)):
-        cls = "me" if m["direction"] == "in" else "vo"
-        items.append((m["created_at"], f'<div class="{cls}">{e(m["text"])}</div>'))
-    sent = 0
-    for r in db.q("SELECT * FROM recs WHERE sender=? ORDER BY created_at", (u["phone"],)):
-        link = f"{base_url}/r/{r['id']}"
-        edit = "" if r["answer"] in db.WENT else f'<a class="quiet" href="/app/u/{e(u["token"])}/rec/{e(r["id"])}">Edit</a>'
-        if not was_shared(r["id"]):
-            items.append((r["created_at"] + "z", draft(r, u, link, edit)))
+    """Your Vouch chat, one thing at a time: a rec waiting to be sent, or else the latest on each one."""
+    recs = db.q("SELECT * FROM recs WHERE sender=? ORDER BY created_at", (u["phone"],))
+    unsent = [r for r in recs if not was_shared(r["id"])]
+    if unsent:
+        return draft(unsent[-1], u, f"{base_url}/r/{unsent[-1]['id']}")
+    rows = []
+    for r in recs:
+        when, text, action = news(r, f"{base_url}/r/{r['id']}")
+        rows.append((when, r, text, action))
+    rows.sort(key=lambda x: x[0])
+    out = []
+    for when, r, text, action in rows:
+        if r is rows[-1][1] and r["answer"] == "loved":  # the moment it's all for
+            out.append(f'<div class="good"><h1>Good call.</h1><p>{e(first(friend_name(r)))} loved {e(r["business"])}.</p></div>')
             continue
-        sent += 1
-        when, line = news(r, link)
-        items.append((when + "z", f'<div class="rec"><div class="row">{tile(r)}<div><b>{e(r["business"])}</b><small>For {e(friend_name(r))}</small></div>{edit}</div>{line}</div>'))
-        if sent == 1 and services.email_on() and not u["email"]:
-            items.append((when + "zz", f'<div class="vo">Want me to write when {e(first(friend_name(r)))} goes?<form method="post" action="/app/u/{e(u["token"])}/email">'
-                                       '<input class="line" type="email" name="email" placeholder="Your email" aria-label="Your email" autocomplete="email" required><button>Yes</button></form></div>'))
-    if not items:
-        return f'<h1 class="hello">{OPENER}</h1>'
-    items.sort(key=lambda i: i[0])
-    out, prev = [], None
-    for t, h in items:
-        ts = t.rstrip("z")  # the z's only put a card after the message that made it
-        if prev and datetime.fromisoformat(ts) - datetime.fromisoformat(prev) > timedelta(hours=3):
-            out.append(f'<div class="when" data-ts="{e(ts)}"></div>')
-        prev = ts
-        out.append(h)
-    return "".join(out)
+        txt = f'<div class="txt"><b>{e(r["business"])}</b><span class="grey">{text}</span></div>'
+        inner = f"{tile(r)}{txt}" if action or r["answer"] in db.WENT else f'<a class="row txt" href="/app/u/{e(u["token"])}/rec/{e(r["id"])}" aria-label="Edit {e(r["business"])}">{tile(r)}{txt}</a>'
+        out.append(f'<div class="row">{inner}{action}</div>')
+    if len(recs) == 1 and services.email_on() and not u["email"]:
+        out.append(f'<div class="vo">Want me to write when {e(first(friend_name(recs[0])))} goes?<form method="post" action="/app/u/{e(u["token"])}/email">'
+                   '<input class="line" type="email" name="email" placeholder="Your email" aria-label="Your email" autocomplete="email" required><button>Yes</button></form></div>')
+    # What you said to make a rec is in the rec now. Only talk since the last one still matters.
+    since = recs[-1]["created_at"] if recs else ""
+    for m in db.q("SELECT * FROM messages WHERE phone=? AND created_at>? ORDER BY id", (u["phone"], since)):
+        out.append(f'<div class="{"me" if m["direction"] == "in" else "vo"}">{e(m["text"])}</div>')
+    return "".join(out) or f"<h1>{OPENER}</h1>"
 
 
 def chat_page(u, base_url):
@@ -486,25 +475,23 @@ def chat_page(u, base_url):
     body = f"""<div class="app">{HEAD % recs}
 <div class="log" id="log">{timeline(u, base_url)}</div>
 <div class="foot"><form id="f"><input id="t" placeholder="{ASK}" aria-label="{ASK}" autocomplete="off" enterkeyhint="send">
-<button type="submit" class="mic" id="send" aria-label="Send"{' hidden' if voice else ''}>{SEND}</button>
+<button type="submit" class="mic send" id="send" aria-label="Send"{' hidden' if voice else ''}>{SEND}</button>
 {f'<button type="button" class="mic" id="mic" aria-label="Voice note">{MIC}</button>' if voice else ''}</form>
-<div class="hint" id="hint" hidden>Keep me on your Home Screen. Tap Share, then Add to Home Screen.</div></div>
+<div class="hint small" id="hint" hidden>Keep me close: Share, then Add to Home Screen.</div></div>
 </div>
 <script>{FIT}
 var T={json.dumps(token)}, busy=false;
-function times(){{document.querySelectorAll('.when').forEach(function(w){{var d=new Date(w.dataset.ts),n=new Date();
- var day=d.toDateString()==n.toDateString()?'Today':d.toLocaleDateString([], {{weekday:'long'}});
- w.textContent=day+' '+d.toLocaleTimeString([], {{hour:'numeric',minute:'2-digit'}});}});}}
 function typing(){{return [].some.call(log.querySelectorAll('input'),function(i){{return i.value||i===document.activeElement;}});}}
 function refresh(now){{if(busy||(now!==true&&typing()))return;fetch('/app/u/'+T+'/log').then(function(r){{return r.text()}}).then(function(h){{
- if(h!==log.dataset.h){{var b=log.scrollHeight-log.scrollTop-log.clientHeight<80;log.innerHTML=h;log.dataset.h=h;times();if(b)down();}}}});}}
+ if(h!==log.dataset.h){{var b=log.scrollHeight-log.scrollTop-log.clientHeight<80;log.innerHTML=h;log.dataset.h=h;solo();if(b)down();}}}});}}
 function bubble(cls,text){{var d=document.createElement('div');d.className=cls;d.textContent=text;log.appendChild(d);down();return d;}}
+function solo(){{log.classList.toggle('solo',!!log.querySelector('.page'));}}
 function post(body){{busy=true;var dots=bubble('vo typing','•••');
  return fetch('/app/u/'+T+'/say',{{method:'POST',body:body}}).finally(function(){{busy=false;dots.remove();refresh(true);}});}}
 document.getElementById('f').onsubmit=function(ev){{ev.preventDefault();var i=document.getElementById('t'),v=i.value.trim();if(!v)return;
  i.value='';i.dispatchEvent(new Event('input'));bubble('me',v);var fd=new FormData();fd.append('text',v);post(fd);}};
 function share(s,btn){{
- var card=btn.closest('.draft'),who=card&&card.querySelector('.name'),name='';
+ var card=btn.closest('.page'),who=card&&card.querySelector('.name'),name='';
  if(who){{name=who.value.trim();if(!name){{who.focus();return;}}
   var n=new FormData();n.append('name',name);fetch('/app/u/'+T+'/name',{{method:'POST',body:n}});}}
  var done=function(){{var d=new FormData();d.append('name',name);if(s.nudge)d.append('nudge','1');
@@ -524,63 +511,64 @@ if(mic)mic.onclick=function(){{
 var standalone=window.navigator.standalone||matchMedia('(display-mode: standalone)').matches;
 if({json.dumps(regular)}&&!standalone&&/iPhone|iPad/.test(navigator.userAgent))document.getElementById('hint').hidden=false;
 if('serviceWorker' in navigator)navigator.serviceWorker.register('/app/sw.js',{{scope:'/app/'}}).catch(function(){{}});
-log.addEventListener('input',function(ev){{var i=ev.target,d=i.closest('.draft');if(d&&i.classList.contains('name'))d.querySelector('.from-name').textContent=i.value.trim()||'You';}});
-log.dataset.h=log.innerHTML;times();down();setInterval(refresh,8000);
+log.addEventListener('input',function(ev){{var i=ev.target,d=i.closest('.page');if(d&&i.classList.contains('name'))d.querySelector('.from-name').textContent=i.value.trim()||'You';}});
+log.dataset.h=log.innerHTML;solo();down();setInterval(refresh,8000);
 document.addEventListener('visibilitychange',function(){{if(!document.hidden)refresh();}});
 </script>"""
     return shell("Vouch", body, head, "chat")
 
 
 def friend_question(r, who, known, just_tapped, ask_visit, change, saved):
-    """The one thing to say or ask this friend right now, with at most one quiet link under it."""
+    """The one thing to say or ask this friend right now: a line, and one button or one choice."""
     link = f'/r/{e(r["id"])}'
 
-    def show(text, controls="", agree=False):
-        return f'<h2>{text}</h2>{controls}' + (f'<div class="agree">{AGREE}</div>' if agree and not known else "")
+    def tap(value, label, cls):
+        return f'<button class="{cls}" name="a" value="{value}">{label}</button>'
 
-    def ask(text, choices):
-        btns = "".join(f'<button name="a" value="{k}">{v}</button>' for k, v in choices.items())
-        return show(text, f'<form method="post" action="{link}/went" class="picks n{len(choices)}">{btns}</form>', agree=not just_tapped)
+    def choose(text, choices):
+        return f'<p>{text}</p><form method="post" action="{link}/went"><div class="three">' + "".join(tap(k, v, "") for k, v in choices.items()) + "</div></form>"
+
+    def yes_no(yes, no, text=""):
+        return (f"<p>{text}</p>" if text else "") + f'<form method="post" action="{link}/went">{tap(*yes, "btn")}{tap(*no, "quiet")}</form>'
 
     def save(label, email=False):
-        box = '<input class="line" type="email" name="email" placeholder="Your email, if you’d like a reminder" autocomplete="email" maxlength="200">' if email else ""
+        box = '<input class="line" type="email" name="email" placeholder="Your email, if you’d like a reminder" aria-label="Your email" autocomplete="email" maxlength="200">' if email else ""
         return f'<form method="post" action="{link}/save">{box}<button class="btn">{label}</button></form>'
 
-    def quiet(label, query):
-        return f'<a class="quiet" href="{link}?{query}=1">{label}</a>'
-
+    maps = f'<a class="btn" href="{e(r["maps_url"])}">Open in Google Maps</a>'
+    agree_line = "" if known or r["plan"] or r["answer"] else f'<div class="agree">{AGREE}</div>'
     if r["answer"] in RATINGS:
-        thanks = f"{e(who)} will love that." if r["answer"] == "loved" else f"Good to know. I’ll tell {e(who)} you went."
-        return show(f"{thanks} Now you. {OPENER}", save("Vouch for a place"), agree=True)
+        thanks = f"{e(who)} will love that." if r["answer"] == "loved" else "Good to know."
+        return f"<p>{thanks}</p>" + save("Vouch for a place")
     if r["answer"] == "went":
-        return ask("How was it?", RATINGS)
+        return choose("How was it?", RATINGS)
     last = max(t for t in (r["opened_at"], r["plan_at"], r["answered_at"], "") if t is not None)
     back_later = bool(last) and db.now() - datetime.fromisoformat(last) >= DAY  # they came back: maybe they've been
     if not change and not just_tapped and (ask_visit or back_later):
-        return ask("Did you make it?", VISIT)
-    if r["plan"] and not change:
-        if r["plan"] == "someday":
-            return show("I’ve got it. It’ll be here when you want it.", quiet("I’ve been", "went")) if saved else show("No rush. Want me to hold on to it?", save("Keep it", services.email_on()), agree=True)
-        if r["plan"] == "no":
-            return show("Fair enough.", quiet("Changed my mind", "change"))
-        return show(f"Enjoy it. {e(who)} will want to hear.", quiet("I’ve been", "went"))
-    return ask("Still thinking you’ll go?" if r["answer"] == "not_yet" else "Think you’ll go?", PLANS)
+        return yes_no(("went", "Yes"), ("not_yet", "Not yet"), "Did you make it?") + agree_line
+    if r["answer"] == "not_yet" and not r["plan"]:
+        return choose("No rush. When, do you think?", WHEN)
+    if change or not r["plan"]:
+        return yes_no(("yes", "I’d go"), ("no", "Not for me")) + agree_line
+    if r["plan"] == "yes":
+        return choose("When, do you think?", WHEN)
+    if r["plan"] == "no":
+        return f'<p>Fair enough.</p><a class="quiet" href="{link}?change=1" style="text-align:left">Changed my mind</a>'
+    if r["plan"] == "someday" and not saved:
+        return "<p>Want me to hold on to it?</p>" + save("Keep it", services.email_on())
+    return f'<p>{"I’ve got it." if r["plan"] == "someday" else "Enjoy it."}</p>{maps}'
 
 
 def friend_page(r, sender_name, base_url, known=False, just_tapped=False, ask_visit=False, change=False, saved=False):
     who = first(sender_name) or "A friend"
     question = friend_question(r, who, known, just_tapped, ask_visit, change, saved)
-    # One black button per screen: Maps steps back when there's something to save or send.
-    maps = f'<a class="btn{" soft" if "/save" in question else ""}" href="{e(r["maps_url"])}">Open in Google Maps</a>'
-    photo = f'<img class="hero" src="/photo/{e(r["id"])}" alt="">' if r["photo_name"] else ""
-    note = f'<blockquote>“{e(r["note"])}”</blockquote>' if r["note"] else ""
-    det = f'<div class="det">{e(details(r))}</div>' if details(r) else ""
     desc = r["note"] or details(r)
     og = f'<meta property="og:title" content="{e(who)} vouched for {e(r["business"])}"><meta property="og:description" content="{e(desc)}">' \
          f'<meta property="og:site_name" content="Vouch">' + \
          (f'<meta property="og:image" content="{e(base_url)}/photo/{e(r["id"])}">' if r["photo_name"] else "")
-    body = f"""<main class="friend">{photo}<div class="place"><div class="from"><span class="seal s">{CHECK}</span>{e(who)} vouched for</div>
-<h1>{e(r["business"])}</h1>{det}{note}{maps}</div><div class="talk">{question}</div></main>"""
+    fresh = not r["plan"] and not r["answer"] and "Did you" not in question
+    going = "Open in Google Maps" in question  # about to go: their words matter again
+    body = rec_page(r, who, question, map_link=fresh, words=fresh or going)
     return shell(f"{who} vouched for {r['business']}", body, og)
 
 

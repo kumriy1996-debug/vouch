@@ -110,41 +110,41 @@ def cats_of(items):
 # ---------------------------------------------------------------- html pieces
 
 CSS = """
-*{box-sizing:border-box}body{margin:0;background:#FFF;color:#111;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;-webkit-font-smoothing:antialiased}
+*{box-sizing:border-box}body{margin:0;background:#FFF;color:#111;font-family:-apple-system,BlinkMacSystemFont,Inter,'Segoe UI',sans-serif;-webkit-font-smoothing:antialiased}
 a{color:#111;text-decoration:none}
 .wrap{max-width:430px;margin:0 auto;min-height:100vh;display:flex;flex-direction:column;padding-bottom:110px}
-.top{display:flex;align-items:center;justify-content:space-between;padding:14px 24px 0}
+.top{display:flex;align-items:center;justify-content:space-between;padding:14px 28px 0}
 .brand{display:flex;align-items:center;gap:7px;font-size:16px;font-weight:700;letter-spacing:-.02em}
 .seal{width:22px;height:22px;border-radius:11px;background:#111;display:flex;align-items:center;justify-content:center}
 .me{display:flex;align-items:center;gap:8px;font-size:13px;color:#6E6E73}.me b{color:#111;font-weight:600}
-.seg{margin:20px 24px 0;padding:3px;background:#F2F2F4;border-radius:12px;display:grid;grid-template-columns:1fr 1fr}
+.seg{margin:20px 28px 0;padding:3px;background:#F2F2F4;border-radius:12px;display:grid;grid-template-columns:1fr 1fr}
 .seg a{height:34px;border-radius:9px;font-size:14px;font-weight:500;color:#6E6E73;display:flex;align-items:center;justify-content:center}
 .seg a.on{background:#FFF;box-shadow:0 1px 2px rgba(0,0,0,.08);font-weight:600;color:#111}
-.city{margin:26px 24px 0;display:inline-flex;align-items:center;gap:8px;font-size:34px;font-weight:700;letter-spacing:-.035em;line-height:1.1}
-.people{display:flex;gap:14px;padding:16px 24px 0;overflow:hidden}
+.city{margin:32px 28px 0;display:inline-flex;align-items:center;gap:8px;font-size:34px;font-weight:600;letter-spacing:-.03em;line-height:1.12}
+.people{display:flex;gap:14px;padding:16px 28px 0;overflow:hidden}
 .person{display:flex;flex-direction:column;align-items:center;gap:5px;width:52px;font-size:12px;font-weight:500;color:#6E6E73}
 .person span{width:44px;height:44px;border-radius:22px;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:600;color:#111}
 .person.on{color:#111;font-weight:600}.person.on span{box-shadow:0 0 0 2px #FFF,0 0 0 4px #111}
-.chips{display:flex;gap:6px;padding:14px 24px 0;flex-wrap:wrap}
+.chips{display:flex;gap:6px;padding:14px 28px 0;flex-wrap:wrap}
 .chip{height:34px;padding:0 12px;border-radius:17px;background:#F2F2F4;font-size:13px;font-weight:500;display:flex;align-items:center}
 .chip.on{background:#111;color:#FFF;font-weight:600}
 .chip.icon{width:34px;padding:0;justify-content:center}
-.list{padding:14px 24px 0}
-.row{display:flex;align-items:center;gap:12px;padding:11px 0;border-top:1px solid #EFEFF2}.row:first-child{border-top:none}
-.tile{width:46px;height:46px;border-radius:11px;background:#F2F2F4;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:600;color:#3A3A3C;object-fit:cover}
-.name{font-size:16px;font-weight:600;letter-spacing:-.01em}.sub{font-size:13px;color:#6E6E73;margin-top:2px}
+.list{padding:14px 28px 0}
+.row{display:flex;align-items:center;gap:16px;padding:14px 0}
+.tile{width:52px;height:52px;border-radius:14px;background:#F2F2F4;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:600;color:#3A3A3C;object-fit:cover}
+.name{font-size:17px;font-weight:600;letter-spacing:-.01em}.sub{font-size:15px;color:#6E6E73;margin-top:2px}
 .grow{flex-grow:1;min-width:0}
 .faces{display:flex}.face{width:26px;height:26px;border-radius:13px;border:2px solid #FFF;box-sizing:content-box;font-size:11px;font-weight:600;display:flex;align-items:center;justify-content:center;margin-left:-9px}.face:first-child{margin-left:0}
 .more{font-size:13px;font-weight:500;color:#6E6E73;margin-left:6px}
 .dot{width:9px;height:9px;border-radius:5px;background:#111;margin:0 6px}
 .empty{padding:40px 0;text-align:center;font-size:15px;color:#6E6E73}
-.bar{position:fixed;left:0;right:0;bottom:0;background:#FFF;border-top:1px solid #EFEFF2}
-.bar div{max-width:430px;margin:0 auto;display:flex;gap:10px;padding:14px 24px 30px}
-.btn{flex-grow:1;height:50px;border-radius:25px;border:none;background:#111;color:#FFF;font:600 16px Inter,-apple-system,sans-serif;cursor:pointer}
+.bar{position:fixed;left:0;right:0;bottom:0;background:#FFF}
+.bar div{max-width:430px;margin:0 auto;display:flex;gap:10px;padding:14px 20px 30px}
+.btn{flex-grow:1;height:50px;border-radius:25px;border:none;background:#111;color:#FFF;font:600 16px -apple-system,BlinkMacSystemFont,Inter,sans-serif;cursor:pointer}
 .toast{position:fixed;left:50%;bottom:110px;transform:translateX(-50%);width:calc(min(430px,100%) - 40px);background:#111;color:#FFF;border-radius:14px;padding:12px 14px;font-size:14px;font-weight:600;display:none}
 .toast small{display:block;font-weight:400;color:#C7C7CC;font-size:13px;margin-top:2px}
-h1.list-title{margin:28px 24px 0;font-size:34px;font-weight:700;letter-spacing:-.035em;line-height:1.1}
-.by{margin:10px 24px 0;font-size:15px;color:#6E6E73}
+h1.list-title{margin:28px 28px 0;font-size:34px;font-weight:600;letter-spacing:-.03em;line-height:1.12}
+.by{margin:10px 28px 0;font-size:15px;color:#6E6E73}
 """
 
 CHECK = '<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="#FFF" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5 6.5 12 13 4.5"/></svg>'
@@ -157,7 +157,7 @@ def page(title, body):
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>{e(title)}</title>
 <meta property="og:title" content="{e(title)}"><meta property="og:site_name" content="Vouch">
-<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap" rel="stylesheet">
 <style>{CSS}</style></head><body><div class="wrap">{body}</div></body></html>"""
 
 
@@ -206,16 +206,12 @@ function share(){{var u={share_url!r};
 </script>"""
 
 
-def header(u, active, verified, root=None, back=""):
+def header(u, active, root=None, back=""):
     token = u["token"]
     root = root or f"/me/{token}"
-    n_v = db.q1("SELECT COUNT(DISTINCT COALESCE(NULLIF(place_id,''), lower(business))) n FROM recs "
-                f"WHERE sender=? AND {db.SENT}", (u["phone"],))["n"]
-    n_r = db.q1("SELECT COUNT(*) n FROM recs WHERE recipient=?", (u["phone"],))["n"]
     brand = f'<a class="brand" href="{e(back)}" aria-label="Back to your Vouch chat">{BACK}' if back else '<div class="brand">'
-    return f"""<div class="top">{brand}<div class="seal">{CHECK}</div>vouch{'</a>' if back else '</div>'}
-<div class="me">{f"<span><b>{verified}</b> verified</span>" if verified else ""}</div></div>
-<nav class="seg"><a class="{'on' if active == 'v' else ''}" href="{e(root)}">Vouched{f" · {n_v}" if n_v else ""}</a><a class="{'on' if active == 'r' else ''}" href="{e(root)}/received">Received{f" · {n_r}" if n_r else ""}</a></nav>"""
+    return f"""<div class="top">{brand}{"" if back else f'<div class="seal">{CHECK}</div>vouch'}{"</a>" if back else "</div>"}</div>
+<nav class="seg"><a class="{'on' if active == 'v' else ''}" href="{e(root)}">Sent</a><a class="{'on' if active == 'r' else ''}" href="{e(root)}/received">Received</a></nav>"""
 
 
 # ---------------------------------------------------------------- pages
@@ -230,7 +226,7 @@ def vouched_page(u, base_url, city=None, cat="", show_all=False, root=None, back
     for i in items:
         for n in i["to"]:
             counts[n] = counts.get(n, 0) + 1
-    people = people_html(base, counts, city, cat, frm) if len(counts) > 1 or frm else ""
+    people = people_html(base, counts, city, cat, frm) if len(counts) > 2 or frm else ""
     shown = apply_filters(items, city, cat, frm)
     use_photos = bool(shown) and all(i["photo"] for i in shown)
     rows = ""
@@ -242,7 +238,7 @@ def vouched_page(u, base_url, city=None, cat="", show_all=False, root=None, back
     if not shown:
         rows = '<div class="empty">Nothing here yet. I’m listening.</div>'
     share_url = base_url + link(f"/l/{u['share_token']}", city="" if city == ALL_PLACES else city, cat=cat)
-    body = header(u, "v", db.verified_count(u["phone"]), root, back) + city_html + people + chips_html(base, items, city, cat, show_all, {"from": frm}) + \
+    body = header(u, "v", root, back) + city_html + people + chips_html(base, items, city, cat, show_all, {"from": frm}) + \
         f'<div class="list">{rows}</div>' + (share_bar(share_url) if shown else "")
     return page(f"{first(u['name']) or 'Your'} vouches", body)
 
@@ -257,7 +253,7 @@ def received_page(u, base_url, city=None, cat="", frm="", show_all=False, root=N
     counts = {}
     for i in items:
         counts[i["from"]] = counts.get(i["from"], 0) + 1
-    people = people_html(base, counts, city, cat, frm) if len(counts) > 1 or frm else ""
+    people = people_html(base, counts, city, cat, frm) if len(counts) > 2 or frm else ""
     shown = apply_filters(items, city, cat, frm)
     use_photos = bool(shown) and all(i["photo"] for i in shown)
     rows = ""
@@ -266,7 +262,7 @@ def received_page(u, base_url, city=None, cat="", frm="", show_all=False, root=N
         rows += f'<a class="row" href="/r/{e(i["rec_id"])}"><span>{tile(i, use_photos)}</span><div class="grow"><div class="name">{e(i["name"])}</div><div class="sub">{e(" · ".join(x for x in ("From " + i["from"], i["area"]) if x))}</div></div>{mark}</a>'
     if not shown:
         rows = '<div class="empty">Nothing yet. Good friends are on it.</div>'
-    body = header(u, "r", db.verified_count(u["phone"]), root, back) + city_html + people + \
+    body = header(u, "r", root, back) + city_html + people + \
         chips_html(base, items, city, cat, show_all, {"from": frm}) + f'<div class="list">{rows}</div>'
     return page("Recs for you", body)
 
