@@ -138,9 +138,9 @@ def _by_list(places, key):
 def read(text, cities=(), here="", called=""):
     """A pasted list as places: name, note, city, kind and lists. cities: ones they already have. here and called: the city
     they're looking at and the name they gave the list, for places whose own headings say nothing else."""
-    lines = [l.strip(" \t")[:300].replace("|", "/") for l in text.splitlines() if _bare(l)]
+    lines = [l.strip(" \t")[:900 if services.EXACT in l else 300].replace("|", "/") for l in text.splitlines() if _bare(l)]
     starts = range(0, len(lines), CHUNK)
-    plain = [" - ".join(x for x in l.split(services.EXACT) if x) for l in lines]
+    plain = [" - ".join(x for x in l.split(services.EXACT)[:3] if x) for l in lines]
     numbered = lambda a: "\n".join(f"{n}. {plain[n]}" for n in range(a, min(a + CHUNK, len(lines))))
     def before(a):
         """The list's name, and the lines just above: what a part of a long list needs to make sense on its own."""
@@ -183,9 +183,13 @@ def read(text, cities=(), here="", called=""):
             out.append({"name": name[:120], "note": note[:300], "city": there or city, "lists": list(dict.fromkeys(x for x in ([called or heading] if exact else [heading, called]) if x)),
                         "kind": under or kind, "town": "",
                         "instead": heading if exact and called else "",  # their name for a Google Maps list, over Google's
-                        "address": exact[2] if exact and len(exact) > 2 else None})
+                        "address": exact[2] if exact and len(exact) > 2 else None, "cid": exact[3] if exact and len(exact) > 3 else "", "street": ""})
     for places in _by_list([p for p in out if p["address"] is not None], lambda p: p["lists"][0] if p["lists"] else ""):
         _together(places)
+        branches = Counter((p["city"], _bare(p["name"])) for p in places)
+        for p in places:
+            if branches[p["city"], _bare(p["name"])] > 1:
+                p["street"] = p["address"].split(",")[0][:60]
     return out
 
 
@@ -195,11 +199,19 @@ def add(phone, text, here="", called=""):
     cities = list(dict.fromkeys(p["city"] for p in mine if p["city"]))
     here = next((c for c in cities if _bare(c) in _bare(called)), here)  # "Paris cafes"
     places = read(text, cities, here, called)
-    have = {(p["city"], _bare(p["name"])): p for p in mine}
+    have = {}
+    for p in mine:
+        have.setdefault((p["city"], _bare(p["name"])), []).append(p)
+    exact = {p["cid"]: p for p in mine if p["cid"]}
+
+    def saved(p):
+        """The one they already have. Another branch, by Google's number, is another place."""
+        same = have.get((p["city"], _bare(p["name"])), [])
+        return exact.get(p["cid"]) or next((o for o in same if not (p["cid"] and o["cid"])), None)
     names = {(p["city"], _bare(l)): l for p in mine for l in p["lists"]}  # "coffee" joins their "Coffee"
     for p in places:
         p["lists"] = [names.setdefault((p["city"], _bare(l)), l) for l in p["lists"]]
-        old = have.get((p["city"], _bare(p["name"])))
+        old = saved(p)
         if p["address"] is not None:  # until Dec 28, part of the name or address could end up as the note: put that right
             old = old or next((o for o in mine if o["city"] == p["city"] and o["note"] and _bare(o["name"] + o["note"]) == _bare(p["name"])), None)
             if old and old["note"] and _bare(old["note"]) in _bare(p["name"] + " " + p["address"]):
@@ -210,11 +222,17 @@ def add(phone, text, here="", called=""):
             old["lists"] += [l for l in p["lists"] if l not in old["lists"]]
             old["note"] = old["note"] or p["note"]
             old["kind"] = old["kind"] or p["kind"]
-            db.x("UPDATE saved_places SET lists=?, note=?, kind=? WHERE id=?", (json.dumps(old["lists"]), old["note"], old["kind"], old["id"]))
+            if p["cid"]:
+                old["cid"], old["street"] = p["cid"], p["street"] or old["street"]
+                exact[p["cid"]] = old
+            db.x("UPDATE saved_places SET lists=?, note=?, kind=?, cid=?, street=? WHERE id=?",
+                 (json.dumps(old["lists"]), old["note"], old["kind"], old["cid"], old["street"], old["id"]))
             continue
-        p["id"] = db.x("INSERT INTO saved_places (owner, city, name, note, lists, kind, town, batch, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
-                       (phone, p["city"], p["name"], p["note"], json.dumps(p["lists"]), p["kind"], p["town"], batch, db.iso()))
-        have[(p["city"], _bare(p["name"]))] = p
+        p["id"] = db.x("INSERT INTO saved_places (owner, city, name, note, lists, kind, town, cid, street, batch, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                       (phone, p["city"], p["name"], p["note"], json.dumps(p["lists"]), p["kind"], p["town"], p["cid"], p["street"], batch, db.iso()))
+        have.setdefault((p["city"], _bare(p["name"])), []).append(p)
+        if p["cid"]:
+            exact[p["cid"]] = p
     return batch, places
 
 
@@ -248,9 +266,10 @@ def paste(u, text, files=(), here="", called=""):
         return {"say": TROUBLE}
     if not places:
         return {"say": NO_PLACES}
-    cities = {p["city"] for p in places}
+    cities, on = {p["city"] for p in places}, {l for p in places for l in p["lists"][:1] or [""]}
     new = db.q1("SELECT COUNT(*) n FROM saved_places WHERE batch=?", (batch,))["n"]
     return {"city": (cities.pop() or NOWHERE) if len(cities) == 1 else "", "ask": "" in {p["city"] for p in places}, "batch": batch,
+            "list": on.pop() if len(on) == 1 else "",  # one list: it opens under its own name
             "done": f"Added {new:,} place{'' if new == 1 else 's'}" if new else "Already in My Lists"}
 
 
@@ -261,6 +280,7 @@ def all_places(phone):
     for p in places:
         lists = json.loads(p["lists"] or "[]")
         p["sorted"], p["town"], p["lists"] = p["kind"] is not None, p["town"] or "", lists
+        p["cid"], p["street"] = p["cid"] or "", p["street"] or ""
         if not p["sorted"]:  # until Dec 28, a kind was one of the lists
             p["kind"] = next((KIND_WORDS[l.lower()] for l in lists if l.lower() in KIND_WORDS), "")
             p["lists"] = [l for l in lists if l.lower() not in KIND_WORDS]
@@ -391,11 +411,11 @@ def friends_places(phone, of=None):
             if key not in seen:
                 seen.add(key)
                 out.append({"id": f"r{r['id']}", "name": r["business"], "city": r["city"] or r["area"] or "", "note": r["note"] or "",
-                            "lists": [], "kind": KIND_WORDS.get(kind.lower(), ""), "town": "", "maps": r["maps_url"]})
+                            "lists": [], "kind": KIND_WORDS.get(kind.lower(), ""), "town": "", "cid": "", "street": "", "maps": r["maps_url"]})
         for p in all_places(f) if open_to else ():
             lists = p["lists"] if (p["city"], "") in open_to else [l for l in p["lists"] if (p["city"], l) in open_to]
             if p["city"] and (lists or (p["city"], "") in open_to) and (_bare(p["name"]), _bare(p["city"])) not in seen:
-                out.append({"id": f"s{p['id']}", "name": p["name"], "city": p["city"], "note": "", "lists": lists, "kind": p["kind"], "town": p["town"]})
+                out.append({"id": f"s{p['id']}", "name": p["name"], "city": p["city"], "note": "", "lists": lists, "kind": p["kind"], "town": p["town"], "cid": p["cid"], "street": p["street"]})
         for p in out:
             if "who" not in p:
                 p.update(who=who, of=uid, phone=f, been_at=None, rec_id=None)
@@ -410,14 +430,23 @@ def share(phone, city, name, yes):
         db.x("DELETE FROM shared_lists WHERE owner=? AND city=? AND list=?", (phone, city, name))
 
 
+def _same(p):
+    return p["city"], _bare(p["name"]), p["street"]
+
+
+def _maps(p):
+    """The exact place when Vouch knows it, or a search for its name."""
+    return p.get("maps") or (services.maps_place(p["cid"]) if p["cid"] else services.maps_search(f"{p['name']} {p['town'] or p['city']}".strip()))
+
+
 def save(phone, refs):
     """Puts friends' places on their own lists. Only ones they can see. Returns the batch, for undo, and how many are new."""
-    batch, have, n = secrets.token_urlsafe(6), {(p["city"], _bare(p["name"])) for p in all_places(phone)}, 0
+    batch, have, n = secrets.token_urlsafe(6), {_same(p) for p in all_places(phone)}, 0
     for p in friends_places(phone):
-        if p["id"] in refs and (p["city"], _bare(p["name"])) not in have:
-            have.add((p["city"], _bare(p["name"])))
-            db.x("INSERT INTO saved_places (owner, city, name, note, lists, kind, town, batch, source, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
-                 (phone, p["city"], p["name"], "", json.dumps(p["lists"]), p["kind"], p["town"], batch, p["who"], db.iso()))
+        if p["id"] in refs and _same(p) not in have:
+            have.add(_same(p))
+            db.x("INSERT INTO saved_places (owner, city, name, note, lists, kind, town, cid, street, batch, source, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                 (phone, p["city"], p["name"], "", json.dumps(p["lists"]), p["kind"], p["town"], p["cid"], p["street"], batch, p["who"], db.iso()))
             n += 1
     return batch, n
 
@@ -425,13 +454,13 @@ def save(phone, refs):
 def chat_card(phone, ref):
     """A place from their lists, in the chat."""
     ref = ref.removeprefix("saved:")
-    p = place(phone, ref) if ref.isdecimal() else next((p for p in friends_places(phone) if p["id"] == ref), None)
+    p = dict(place(phone, ref) or {}) if ref.isdecimal() else next((p for p in friends_places(phone) if p["id"] == ref), None)
     if not p or (ref.isdecimal() and p["removed_at"]):
         return ""
     who = " and ".join(friends_on(phone)(p)[:2])
     whose = "From your lists" if ref.isdecimal() else f"From {p['who']}’s lists"
     r = {"id": "", "photo_name": "", "business": p["name"], "note": p["note"], "category": "", "area": "", "city": p["town"] or p["city"], "address": "",
-         "maps_url": services.maps_search(f"{p['name']} {p['town'] or p['city']}".strip())}
+         "maps_url": _maps(p)}
     return webapp.card(r, who, webapp.maps_button(r, "btn soft"), by='<div class="by"><span>' + e(whose) + '</span></div>')
 
 
@@ -569,7 +598,7 @@ h1,p{margin:0}svg{flex:none}[hidden]{display:none!important}input,textarea{borde
 .hello{flex:1;display:flex;flex-direction:column;justify-content:center;padding:0 24px}.hello h1{font-size:30px;text-wrap:balance}.hello p{color:var(--grey);margin-top:12px}.foot{padding:10px 20px calc(env(safe-area-inset-bottom) + 16px)}
 .btn{display:grid;place-items:center;width:100%;height:54px;border-radius:27px;background:var(--ink);color:var(--on-ink);font-weight:600}.btn:disabled{opacity:.5}.btn.busy{display:flex;justify-content:center;gap:10px;opacity:1}.spin{width:18px;height:18px;border-radius:50%;border:2px solid;border-right-color:transparent;animation:spin .8s linear infinite}.none .spin{display:block;width:22px;height:22px;margin:0 auto 14px}@keyframes spin{to{transform:rotate(1turn)}}@keyframes dim{50%{opacity:.3}}
 .quiet{min-height:48px;display:grid;place-items:center;font-size:16px;color:var(--grey)}
-dialog{width:100%;max-width:480px;max-height:calc(92dvh - var(--kb));margin:auto auto var(--kb);border:0;border-radius:32px 32px 0 0;padding:32px 24px calc(env(safe-area-inset-bottom) + 14px);background:var(--card);color:var(--ink);overscroll-behavior:contain}dialog[open]{animation:up .4s cubic-bezier(.2,.85,.25,1)}@keyframes up{from{transform:translateY(100%)}}dialog::backdrop{background:rgba(0,0,0,.5)}
+dialog{width:100%;max-width:480px;max-height:calc(92dvh - var(--kb));margin:auto auto var(--kb);border:0;border-radius:32px 32px 0 0;padding:32px 24px calc(env(safe-area-inset-bottom) + 14px);background:var(--card);color:var(--ink);overscroll-behavior:contain}dialog:focus-visible{outline:0}dialog[open]{animation:up .4s cubic-bezier(.2,.85,.25,1)}@keyframes up{from{transform:translateY(100%)}}dialog::backdrop{background:rgba(0,0,0,.5)}
 dialog h1{font-size:25px;margin-bottom:16px;overflow-wrap:anywhere}dialog h1.p{font-size:29px;margin:0}dialog .btn{margin:16px 0 8px}
 .det{color:var(--grey);margin-top:5px}.q{font:400 19px/1.35 var(--serif);margin-top:18px}button.det{display:block;min-height:44px;margin:-4px 0 -8px}.by{display:flex;align-items:center;gap:9px;margin-top:14px}.been{display:flex;gap:8px;margin:10px 0 2px}.been button{height:36px;padding:0 15px;border-radius:18px;background:var(--card);font:500 15px -apple-system,Geist,sans-serif;color:var(--grey);transition:.2s}.been [aria-pressed=true]{background:var(--ink);color:var(--on-ink)}.been .who{margin-left:auto;background:none;padding:0;color:var(--grey)}#addform .words2{margin-bottom:10px}.part{margin:0;padding:10px 24px 0;font-size:15px;font-weight:500;color:var(--grey)}#cities>.cities{padding-bottom:16px}#cities{padding-bottom:104px}.save svg:last-child,.save[aria-pressed=true] svg:first-child{display:none}.save[aria-pressed=true] svg:last-child{display:block;opacity:1;transform:none}button.save svg{opacity:1;transform:none}.save{color:var(--ink)}.save[aria-pressed=true]{color:var(--grey)}
 .in{display:flex;flex-wrap:wrap;gap:0 18px;margin-top:10px}.in button{min-height:44px;font-size:16px;color:var(--grey)}.two{display:flex;justify-content:center;gap:26px}
@@ -639,9 +668,9 @@ def friends_rows(base, places):
 def row(p, vouched, friends, sub=""):
     """One place. Everything its sheet shows travels with it, so opening one never waits."""
     theirs = "who" in p  # a friend's: it can be saved, not changed
-    data = {"id": p["id"], "who": p.get("who", ""), "from": "" if theirs else p["source"] or "", "saved": bool(p.get("saved")), "name": p["name"], "note": p["note"] or "", "city": p["city"], "town": p["town"], "kind": p["kind"], "lists": p["lists"], "been": bool(p["been_at"]) or vouched(p), "vouched": vouched(p), "friends": friends(p), "maps": p.get("maps") or services.maps_search(f"{p['name']} {p['town'] or p['city']}".strip())}
+    data = {"id": p["id"], "who": p.get("who", ""), "from": "" if theirs else p["source"] or "", "saved": bool(p.get("saved")), "name": p["name"], "note": p["note"] or "", "city": p["city"], "town": p["town"], "kind": p["kind"], "lists": p["lists"], "been": bool(p["been_at"]) or vouched(p), "vouched": vouched(p), "friends": friends(p), "street": p["street"], "maps": _maps(p)}
     letter = _key(p["name"])[:1].upper()
-    sub = sub or " · ".join(x for x in (p["town"], p["note"]) if x)
+    sub = sub or " · ".join(x for x in (p["street"], p["town"], p["note"]) if x)
     small = f"<small>{e(sub)}</small>" if sub else ""
     faces = "".join(f'<i class="face" role="img" aria-label="{e(n)} vouched for it">{e(n[:1].upper())}</i>' for n in data["friends"][:2])
     seal = f'<span class="mark"><i class="seal" role="img" aria-label="You vouched for it">{pages.CHECK}</i></span>' if data["vouched"] and not theirs else \
@@ -669,9 +698,9 @@ def friend_page(u, of, city="", name=""):
     places = [p for p in everything if p["city"] == ("" if city == NOWHERE else city) and (not name or name in p["lists"])]
     if not places:
         return None
-    mine = {(p["city"], _bare(p["name"])) for p in all_places(phone)}
+    mine = {_same(p) for p in all_places(phone)}
     for p in places:
-        p["saved"] = (p["city"], _bare(p["name"])) in mine
+        p["saved"] = _same(p) in mine
     title = name or f"{who}’s {city if city != NOWHERE else 'places'}"
     save_all = '<div class="been"><button data-do="saveall">Save all</button></div>' if sum(not p["saved"] for p in places) > 1 else ""
     back = base if one else pages.link(base, of=of)
@@ -698,6 +727,8 @@ def lists_page(u, city="", name=""):
     add_button = f'<button data-add aria-label="Add a list">{ADD}</button>'
     if city:
         here = [p for p in everything if p["city"] == ("" if city == NOWHERE else city)]
+        if not name and here and all(p["lists"] == here[0]["lists"][:1] for p in here):  # the city is that one list: it has its name on top
+            name = data["list"] = (here[0]["lists"] or [""])[0]
         places = [p for p in here if not name or name in p["lists"]]
         if not places:
             return None
@@ -738,7 +769,7 @@ def found(u, q):
 
 def _whose(p, city=""):
     """Under a place in a search: its city, and the friend whose list it's on."""
-    return " · ".join(x for x in (p["town"] or (p["city"] if p["city"] != city else ""), f"from {p['who']}" if "who" in p else "") if x) or ("" if p["city"] else "Which city?")
+    return " · ".join(x for x in (p["street"], p["town"] or (p["city"] if p["city"] != city else ""), f"from {p['who']}" if "who" in p else "") if x) or ("" if p["city"] else "Which city?")
 
 
 def asked(u, question, city, of=None, name=""):
@@ -754,7 +785,7 @@ def asked(u, question, city, of=None, name=""):
 
 NO_NAME = 'Nothing by that name.'
 SHEETS = f"""<dialog id="add" aria-label="Add a list"><form id="addform"><h1>Add a list</h1><input class="words2" name="called" placeholder="Name, if you like" aria-label="Name of the list" autocomplete="off" maxlength="40"><textarea name="text" aria-label="Your list" placeholder="Paste it here, or a Google Maps list’s link."></textarea><p class="say" id="say" role="status" hidden></p><button class="btn">Add</button><label class="quiet pic">Choose a photo or file<input type="file" id="files" multiple accept="image/*,.pdf,.docx,.xlsx,.csv,.txt,.md"></label></form></dialog>
-<dialog id="place"></dialog>"""
+<dialog id="place" tabindex="-1"></dialog>"""
 
 JS = f"var TICK={json.dumps(TICK)},ADD={json.dumps(ADD)},LONG={LONG};" + r"""
 var SPIN='<i class="spin"></i>',$=function(id){return document.getElementById(id)},app=document.querySelector('.app'),scroll=$('scroll'),az=$('az'),sheet=$('place'),calm=matchMedia('(prefers-reduced-motion:reduce)').matches,kind='',open=null,held=false,be='',opened=null;
@@ -823,11 +854,11 @@ function removeList(b){var name=b.dataset['delete'],city=b.dataset.inCity,row=!n
  Promise.all([post('/delete',{city:city,list:name}),left]).then(function(a){var r=a[0];toast('List deleted',function(){post('/restore',{city:city,list:name,ids:r.ids,shared:r.shared}).then(function(){$('cities').hidden=false;return again();}).catch(trouble);});return again();}).catch(function(){again().catch(function(){});trouble();});}
 
 // The sheets.
-function show(h){sheet.innerHTML=h;if(!sheet.open)sheet.showModal();sheet.scrollTop=0;}
+function show(h){sheet.innerHTML=h;if(!sheet.open)sheet.showModal();if(!sheet.querySelector('input'))sheet.focus();sheet.scrollTop=0;}  // or the browser outlines the first button
 function opt(attr,t,on,sub,shown){return '<button class="opt" '+attr+'="'+esc(t)+'"><span class="grow">'+esc(shown||t)+'</span>'+(sub?'<span class="where">'+esc(sub)+'</span>':'')+(on?TICK:'')+'</button>';}
 function typed(what,label){return '<form class="opt new" data-form="'+what+'"><input name="v" class="grow" placeholder="'+label+'" aria-label="'+label+'" autocomplete="off" maxlength="60" required><button aria-label="'+label+'">'+ADD+'</button></form>';}
-function theirSheet(){var p=open;show('<h1 class="p">'+esc(p.name)+'</h1><p class="det">'+esc(p.town||p.city)+'</p>'+(p.note?'<p class="q">“'+esc(p.note)+'”</p>':'')+'<p class="by"><i class="face">'+esc(p.who[0].toUpperCase())+'</i>'+(p.id[0]==='r'?esc(p.who)+' vouched for it':'From '+esc(p.who)+'’s lists')+'</p><button class="btn" data-do="save"'+(p.saved?' disabled':'')+'>'+(p.saved?'In My Lists':'Save to My Lists')+'</button><div class="two"><a class="quiet" href="'+esc(p.maps)+'" target="_blank" rel="noopener">Google Maps</a></div>');}
-function placeSheet(){var p=open;if(p.who)return theirSheet();show('<h1 class="p">'+esc(p.name)+'</h1><div class="facts"><button class="det" data-do="where">'+esc(p.town||p.city||'Which city?')+'</button><button class="det" data-do="what">'+esc(p.kind||'What is it?')+'</button></div>'+(p.note?'<p class="q">“'+esc(p.note)+'”</p>':'')+(p.friends.length?'<p class="by"><i class="face">'+esc(p.friends[0][0].toUpperCase())+'</i>'+esc(p.friends.slice(0,3).join(', '))+' vouched for it</p>':p.from?'<p class="by">From '+esc(p.from)+'</p>':'')+(p.lists.length?'<div class="in">'+p.lists.map(function(l){return '<button data-tolist="'+esc(l)+'">'+esc(l)+'</button>'}).join('')+'</div>':'')+
+function theirSheet(){var p=open;show('<h1 class="p">'+esc(p.name)+'</h1><p class="det">'+esc((p.street?p.street+', ':'')+(p.town||p.city))+'</p>'+(p.note?'<p class="q">“'+esc(p.note)+'”</p>':'')+'<p class="by"><i class="face">'+esc(p.who[0].toUpperCase())+'</i>'+(p.id[0]==='r'?esc(p.who)+' vouched for it':'From '+esc(p.who)+'’s lists')+'</p><button class="btn" data-do="save"'+(p.saved?' disabled':'')+'>'+(p.saved?'In My Lists':'Save to My Lists')+'</button><div class="two"><a class="quiet" href="'+esc(p.maps)+'" target="_blank" rel="noopener">Google Maps</a></div>');}
+function placeSheet(){var p=open;if(p.who)return theirSheet();show('<h1 class="p">'+esc(p.name)+'</h1><div class="facts"><button class="det" data-do="where">'+esc((p.street?p.street+', ':'')+(p.town||p.city||'Which city?'))+'</button><button class="det" data-do="what">'+esc(p.kind||'What is it?')+'</button></div>'+(p.note?'<p class="q">“'+esc(p.note)+'”</p>':'')+(p.friends.length?'<p class="by"><i class="face">'+esc(p.friends[0][0].toUpperCase())+'</i>'+esc(p.friends.slice(0,3).join(', '))+' vouched for it</p>':p.from?'<p class="by">From '+esc(p.from)+'</p>':'')+(p.lists.length?'<div class="in">'+p.lists.map(function(l){return '<button data-tolist="'+esc(l)+'">'+esc(l)+'</button>'}).join('')+'</div>':'')+
  '<button class="btn" data-do="who">Vouch for it</button><div class="two"><button class="quiet" data-do="move">'+(p.lists.length?'Move':'Add to a list')+'</button>'+'<button class="quiet" data-do="remove">Remove</button><a class="quiet" href="'+esc(p.maps)+'" target="_blank" rel="noopener">Google Maps</a></div>');}
 function whoSheet(){show('<h1>Who’s '+esc(open.name)+' for?</h1><input class="words2" id="tip" value="'+esc(open.note)+'" placeholder="In your words" aria-label="In your words" autocomplete="off" maxlength="500"><div class="pick" style="margin-top:8px">'+D.friends.map(function(n){return opt('data-to',n)}).join('')+'</div>'+typed('to',D.friends.length?'Someone else':'Their name'));}
 function whatSheet(){show('<h1>What is '+esc(open.name)+'?</h1><div class="pick">'+D.kinds.map(function(k){return opt('data-is',k,open.kind===k)}).join('')+'</div>');}
@@ -867,7 +898,7 @@ function bring(files){var f=$('addform'),b=f.querySelector('.btn'),say=$('say');
  var slow=setTimeout(function(){say.textContent='A long list takes a few seconds.';say.hidden=false;},4000);
  function stop(t){clearTimeout(slow);b.classList.remove('busy');b.disabled=$('files').disabled=false;b.textContent='Add';$('files').value='';say.textContent=t;say.hidden=false;}
  Promise.all(files.map(shrink)).then(function(parts){var d=new FormData();d.append('text',f.elements.text.value);d.append('called',f.elements.called.value);d.append('city',D.city);[].concat.apply([],parts).forEach(function(x){d.append('files',x,x.name)});
-  return fetch(D.base+'/paste',{method:'POST',body:d});}).then(function(r){if(!r.ok)throw 0;return r.json();}).then(function(r){if(r.say)return stop(r.say);later({t:r.done,batch:r.batch,ask:r.ask&&r.city==='-'});location.href=D.base+(r.city?'?city='+encodeURIComponent(r.city):'');}).catch(function(){stop('That one got away from me. Try again?');});}
+  return fetch(D.base+'/paste',{method:'POST',body:d});}).then(function(r){if(!r.ok)throw 0;return r.json();}).then(function(r){if(r.say)return stop(r.say);later({t:r.done,batch:r.batch,ask:r.ask&&r.city==='-'});location.href=D.base+(r.city?'?city='+encodeURIComponent(r.city)+(r.list?'&list='+encodeURIComponent(r.list):''):'');}).catch(function(){stop('That one got away from me. Try again?');});}
 // A photo, small enough to send quickly. A long screenshot goes in pieces that overlap a little, so its words stay readable.
 function shrink(file){if(!/^image\//.test(file.type)&&!/\.hei[cf]$/i.test(file.name))return Promise.resolve([file]);
  return new Promise(function(done){var im=new Image(),url=URL.createObjectURL(file);im.onerror=function(){URL.revokeObjectURL(url);done([file]);};

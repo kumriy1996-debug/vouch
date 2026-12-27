@@ -215,8 +215,8 @@ EXACT = "\x1f"  # a character nobody types
 
 
 def maps_list(url):
-    """A Google Maps list shared with a link, as text: its name, then a line for each place: the name, their note and the
-    address, kept apart by EXACT, since there's nothing to work out.
+    """A Google Maps list shared with a link, as text: its name, then a line for each place: the name, their note, the
+    address and Google's number for the exact place, kept apart by EXACT, since there's nothing to work out.
     None if the link isn't to a list. Google has no official way to read one: this asks the way the Maps website does,
     once, for the list someone brings. If Google changes that, it raises, and photos of the list still work."""
     from urllib.parse import parse_qs, unquote, urljoin, urlsplit
@@ -244,7 +244,8 @@ def maps_list(url):
     data = json.loads(r.text.partition("\n")[2] if r.text.startswith(")]}'") else r.text)[0]
     one = lambda t: " ".join(t.split()) if isinstance(t, str) else ""
     get = lambda p, i: p[i] if isinstance(p, list) and len(p) > i else None
-    lines = [EXACT.join((one(get(p, 2)), one(get(p, 3)), one(get(get(p, 1), 4)))) for p in get(data, 8) or [] if one(get(p, 2))]
+    cid = lambda n: str(int(n) % 2**64) if isinstance(n, str) and re.fullmatch(r"-?\d{1,20}", n) else ""  # Google writes big ones as negative
+    lines = [EXACT.join((one(get(p, 2)), one(get(p, 3)), one(get(get(p, 1), 4)), cid(get(get(get(p, 1), 6), 1)))) for p in get(data, 8) or [] if one(get(p, 2))]
     if not lines:
         raise RuntimeError("Google gave no places for this list")
     return "\n".join([one(get(data, 4)), *lines])
@@ -327,6 +328,11 @@ def _place(p):
 
 def maps_search(query):
     return "https://www.google.com/maps/search/?api=1&query=" + quote_plus(query)
+
+
+def maps_place(cid):
+    """The exact place, in the form Google's own links have."""
+    return f"https://maps.google.com/?cid={cid}"
 
 
 def find_place(business, location_hint="", sure=False):
