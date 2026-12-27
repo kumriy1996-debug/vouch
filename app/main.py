@@ -11,7 +11,7 @@ import tempfile
 from contextlib import asynccontextmanager
 from urllib.parse import quote
 
-from fastapi import BackgroundTasks, FastAPI, Form, HTTPException, Request
+from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 
 from . import bot, db, lists, pages, services, tryout, webapp
@@ -548,9 +548,20 @@ def app_lists_find(token: str, q: str = ""):
     return lists.found(_app_user(token), q[:80])
 
 
+@app.get("/app/u/{token}/lists/cities")
+def app_lists_cities(token: str, q: str = ""):
+    _app_user(token)
+    return lists.cities_like(q[:60])
+
+
+@app.get("/app/u/{token}/lists/ask", response_class=HTMLResponse)
+def app_lists_ask(token: str, q: str = "", city: str = ""):
+    return lists.asked(_app_user(token), q, city)
+
+
 @app.post("/app/u/{token}/lists/paste")
-def app_lists_paste(token: str, text: str = Form("")):
-    return lists.paste(_app_user(token), text)
+def app_lists_paste(token: str, text: str = Form(""), files: list[UploadFile] = File([])):
+    return lists.paste(_app_user(token), text, [(f.filename or "", f.file.read(lists.MAX_BYTES + 1)) for f in files])
 
 
 @app.post("/app/u/{token}/lists/undo")
@@ -565,7 +576,8 @@ def app_lists_city(token: str, city: str = Form("")):
 
 
 @app.post("/app/u/{token}/lists/place/{place_id}/{what}")
-def app_lists_place(token: str, place_id: int, what: str, to: str = Form(""), city: str = Form(""), note: str = Form(""), undo: str = Form("")):
+def app_lists_place(token: str, place_id: int, what: str, to: str = Form(""), city: str = Form(""), note: str = Form(""),
+                    undo: str = Form(""), been: str = Form("")):
     u = _app_user(token)
     if not lists.place(u["phone"], place_id):
         raise HTTPException(404)
@@ -573,6 +585,8 @@ def app_lists_place(token: str, place_id: int, what: str, to: str = Form(""), ci
         lists.move(u["phone"], place_id, to)
     elif what == "city":
         city = lists.set_city(u["phone"], city, place_id)
+    elif what == "been":
+        lists.been(u["phone"], place_id, bool(been))
     elif what == "remove":
         lists.remove(u["phone"], place_id, undo=bool(undo))
     elif what == "vouch":

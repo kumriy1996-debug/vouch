@@ -1251,7 +1251,7 @@ def test_search_in_my_lists_looks_at_names_not_notes(env, monkeypatch):
     paste()
     find = lambda q: env.client.get(path + "/lists/find", params={"q": q}).text
     assert "Neptune Oyster" in find("nept") and "Boston" in find("bos")
-    assert find("early") == find("zzz") == '<div class="none">Nothing by that name.</div>'
+    assert find("early") == find("zzz") and "Nothing by that name." in find("zzz")
 
 
 def test_vouching_from_a_list_makes_the_card_and_marks_the_place(env, monkeypatch):
@@ -1284,3 +1284,108 @@ def test_new_york_includes_its_boroughs(env):
 def test_my_lists_is_next_to_vouched_and_received(env, monkeypatch):
     path, _, _ = _lists(env, monkeypatch)
     assert f'href="{path}/lists">My Lists</a>' in env.client.get(path + "/recs").text
+
+
+def test_a_list_can_come_from_photos_and_files(env, monkeypatch):
+    import io, zipfile
+    import openpyxl
+    from app import lists, services
+    path, _, mine = _lists(env, monkeypatch, {**SAID, "Want to go": ["heading | | Want to go"], "Date spots": ["heading | | Date spots"]})
+    seen = []
+    monkeypatch.setattr(services, "copy_list", lambda data, kind: seen.append(kind) or "Boston\nDinner\nNeptune Oyster")
+    send = lambda *files, text="": env.client.post(path + "/lists/paste", data={"text": text}, files=[("files", f) for f in files]).json()
+    assert send(("a.jpg", b"\xff\xd8\xff.."), ("b.PDF", b"%PDF-1.7"))["done"] == "Added 1 place" and sorted(seen) == ["application/pdf", "image/jpeg"]
+    assert (mine()["Neptune Oyster"]["city"], mine()["Neptune Oyster"]["lists"]) == ("Boston", ["Dinner"])
+    word, excel = io.BytesIO(), io.BytesIO()
+    with zipfile.ZipFile(word, "w") as z:
+        z.writestr("word/document.xml", "<w:p><w:r><w:t>Boston</w:t></w:r></w:p><w:p><w:r><w:t>Tat</w:t></w:r><w:r><w:t>te</w:t></w:r></w:p>")
+    book = openpyxl.Workbook()
+    book.active.title = "Date spots"
+    book.active.append(["Lucali", None, "no reservations"])
+    book.save(excel)
+    assert send(("list.docx", word.getvalue()))["city"] == "Boston" and mine()["Tatte"]["city"] == "Boston"
+    send(("list.xlsx", excel.getvalue()))
+    assert (mine()["Lucali"]["lists"], mine()["Lucali"]["note"]) == (["Date spots"], "no reservations")
+    send(("Want to go.csv", "Title,Note,URL,Tags,Comment\nThe Hawthorne,,https://maps.google.com/x,,".encode()))  # from Google Maps
+    assert mine()["The Hawthorne"]["lists"] == ["Want to go"] and "Title, Note, URL, Tags, Comment" not in mine()
+    assert send(("notes.txt", "nyc\nVia Carota".encode("utf-16")))["city"] == "New York"
+
+
+def test_a_file_vouch_cannot_read_saves_nothing_and_says_so(env, monkeypatch):
+    from app import lists, services
+    path, _, mine = _lists(env, monkeypatch)
+    send = lambda *files: env.client.post(path + "/lists/paste", data={"text": "Tatte"}, files=[("files", f) for f in files]).json()["say"]
+    assert send(("a.pages", b"PK..")) == send(("a.xlsx", b"not excel")) == lists.CANT_OPEN
+    assert send(*[("a.txt", b"Tatte")] * 21) == send(("a.txt", b"x" * 20_000_001)) == lists.TOO_BIG
+    def broken(data, kind):
+        raise RuntimeError("no credit")
+    monkeypatch.setattr(services, "copy_list", broken)
+    assert send(("a.png", b"\x89PNG..")) == lists.TROUBLE and not mine()
+
+
+def test_which_city_offers_real_cities(env, monkeypatch):
+    path, _, _ = _lists(env, monkeypatch)
+    find = lambda q: env.client.get(path + "/lists/cities", params={"q": q}).json()
+    assert ["New York", "New York", "New York"] in find("New") and ["New Delhi", "New Delhi", "India"] in find("new de")
+    assert find("nyc")[0][0] == "New York" and find("sao pau")[0] == ["São Paulo", "São Paulo", "Brazil"]
+    portland = [keep for keep, _, _ in find("portland")]
+    assert portland[0] == "Portland" and "Portland, Maine" in portland
+    assert find("n") == find("zzzz") == find(".*") == []
+
+
+def test_a_place_can_be_marked_as_been(env, monkeypatch):
+    path, paste, mine = _lists(env, monkeypatch)
+    paste("Boston\nDinner\nNeptune Oyster\nThe Hawthorne")
+    page = lambda: env.client.get(path + "/lists?city=Boston").text
+    be = lambda yes: env.client.post(f"{path}/lists/place/{mine()['The Hawthorne']['id']}/been", data={"been": yes})
+    assert 'aria-pressed="true"' not in page()
+    be("1")
+    assert page().count('aria-pressed="true"') == 1 and not env.db.q("SELECT * FROM recs")  # been is not vouched
+    be("")
+    assert 'aria-pressed="true"' not in page()
+
+
+def _friend_vouches(env, path, place, city):
+    """Simone, on Vouch, sent this person a rec."""
+    phone = env.db.q1("SELECT phone FROM users WHERE token=?", (path.split("/")[-1],))["phone"]
+    env.db.x("INSERT INTO users (phone, name, token) VALUES ('app:simone','Simone Roy','tok-simone')")
+    return env.db.new_rec(sender="app:simone", recipient=phone, recipient_name="Riya", business=place, city=city, area="", address=f"1 Main St, {city}",
+                          category="Restaurant", maps_url="https://maps.google.com/?cid=9", place_id="p9", photo_name="", note="Go hungry.", checkin_due="")
+
+
+def test_a_saved_place_shows_the_friend_who_vouched_for_it(env, monkeypatch):
+    path, paste, _ = _lists(env, monkeypatch)
+    paste("Boston\nDinner\nNeptune Oyster\nThe Hawthorne")
+    _friend_vouches(env, path, "Neptune Oyster", "Boston")
+    page = env.client.get(path + "/lists?city=Boston").text
+    assert page.count('aria-label="Simone vouched for it"') == 1
+    env.db.x("UPDATE recs SET city='Chicago', address='2 State St, Chicago'")  # another one, elsewhere
+    assert "Simone vouched for it" not in env.client.get(path + "/lists?city=Boston").text
+
+
+def test_asking_answers_only_from_their_own_lists(env, monkeypatch):
+    from app import services
+    path, paste, _ = _lists(env, monkeypatch)
+    paste()
+    asked = []
+    monkeypatch.setattr(services, "pick", lambda q, places, n: asked.append((q, places)) or [i for i, p in enumerate(places) if "Neptune" in p or "Lucali" in p])
+    page = env.client.get(path + "/lists/ask", params={"q": "somewhere to celebrate", "city": "Boston"}).text
+    assert "Neptune Oyster" in page and "Lucali" not in page and len(asked[0][1]) == 3  # Boston only
+    monkeypatch.setattr(services, "interpret", lambda text, **k: {"intent": "find_rec", "location_hint": "Boston" if "Boston" in text + k.get("earlier", "") else "", "category": ""})
+    say = lambda t: env.client.post(path + "/say", data={"text": t}) and env.client.get(path + "/log").text
+    assert "Which city?" in say("Where should we celebrate?")
+    log = say("Boston")
+    assert "From your lists" in log and "Neptune Oyster" in log and "celebrate" in asked[-1][0]
+    _friend_vouches(env, path, "Oleana", "Boston")
+    log = say("Dinner in Boston?").split("Dinner in Boston?")[-1]
+    assert log.index("Simone vouched for") < log.index("From your lists")  # friends first
+
+
+def test_a_question_that_fails_says_so(env, monkeypatch):
+    from app import lists, services
+    path, paste, _ = _lists(env, monkeypatch)
+    paste()
+    def broken(*a):
+        raise RuntimeError("no credit")
+    monkeypatch.setattr(services, "pick", broken)
+    assert lists.TROUBLE in env.client.get(path + "/lists/ask?q=dinner").text
