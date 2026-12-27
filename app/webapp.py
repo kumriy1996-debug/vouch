@@ -113,7 +113,7 @@ def handle(u, text, logged=False):
     # If Vouch just asked a question ("Who's it for?"), read the answer together with what came before.
     last = db.q("SELECT direction, text, created_at FROM messages WHERE phone=? ORDER BY id DESC LIMIT 3", (phone,))
     context = text
-    if len(last) == 3 and last[1]["direction"] == "out" and last[2]["direction"] == "in" \
+    if len(last) == 3 and last[1]["direction"] == "out" and last[1]["text"].rstrip().endswith("?") and last[2]["direction"] == "in" \
             and db.now() - datetime.fromisoformat(last[1]["created_at"]) < timedelta(minutes=15):
         context = last[2]["text"] + " " + text
     try:
@@ -153,8 +153,9 @@ def find_recs(phone, where="", category=""):
 
 def handle_voice(u, audio, content_type):
     db.log_message(u["phone"], "in", "Voice note")
+    friends = [r["recipient_name"] for r in db.q("SELECT DISTINCT recipient_name FROM recs WHERE sender=? LIMIT 50", (u["phone"],)) if r["recipient_name"]]
     try:
-        text = services.transcribe(audio, content_type.split(";")[0] or "audio/mp4")
+        text = services.transcribe(audio, content_type.split(";")[0] or "audio/mp4", names=friends)
     except Exception:  # e.g. the OpenAI account ran out of credit
         log.exception("app: could not transcribe a voice note")
         return db.log_message(u["phone"], "out", TROUBLE)
