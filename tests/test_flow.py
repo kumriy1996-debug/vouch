@@ -716,7 +716,7 @@ def test_the_chat_keeps_the_original_cards(env):
     log = c.get(path + "/log").text
     assert "Alexandra opened your rec</b>" in log and re.search("Good call.*Verified recs.*<b>1</b>", log)
     recs = c.get(path + "/recs").text
-    assert "Vouched · 1" in recs and "<b>1</b> verified" in recs and 'class="person"' in recs
+    assert "Vouched · 1" in recs and "<b>1</b> verified" in recs and 'class="person"' not in recs  # one friend: nothing to choose
 
 
 def test_old_recs_get_their_place_once_and_only_when_sure(env, monkeypatch):

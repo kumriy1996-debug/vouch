@@ -156,7 +156,7 @@ How Vouch runs in the pilot, on any phone, with no WhatsApp and no sign-up. **No
 
 **When Vouch isn't sure, it asks.** "Did you mean Ganesh Emporium in Udaipur, for Simone?" [Yes] [No]. It asks when Google's place has another name or is somewhere else than they said, and, for voice notes, when the place or person is a real guess. When Vouch is sure, the card comes straight away, with Edit on it. After No: "Tell me again, or type it."
 
-**Recs page.** Two tabs with counts, **Vouched** and **Received**, then the city, the friends' faces and the kinds of place. The icon opens the filters: City, Neighborhood, Type, and Sent to (or From). **Share this list** shares what's showing.
+**Recs page.** Two tabs with counts, **Vouched** and **Received**, then the city, the friends' faces and the kinds of place (each only when there's a choice to make). The icon opens the filters: City, Neighborhood, Type, and Sent to (or From). **Share this list** shares what's showing.
 
 **When Vouch asks "Did you make it?"** The friend sets the timing. If they use Vouch, it asks them in their own chat. It can't text the others, so it gives the sender a ready-made text: "Has Alexandra been to V&O Salon?" **Ask Alexandra**.
 - This week: after 7 days. This month: after 30. No answer: 7 days for restaurants, coffee and bars, 30 for the rest. At most two nudges from the sender per rec.
@@ -171,11 +171,11 @@ How Vouch runs in the pilot, on any phone, with no WhatsApp and no sign-up. **No
 `APP_DAY_HOURS` (default 24) is the length of a "day" for all of this; `0.001` makes a week pass in about 25 seconds. `CHECKIN_DELAY_HOURS` only affects WhatsApp and Telegram.
 
 **How the screens look.** The first mockups (`docs/design-reference`) are the reference. riya tried a barer version, all-white with one-line recs, and preferred this one, so don't restyle it.
-- The chat is light grey (#F5F5F7) with white cards and a hairline around them. Your words are in black bubbles. The header and text box sit on white.
+- The chat is one light grey surface (#F5F5F7), header and text box included, with white cards on it and no outlines or boxes inside boxes. Your words are in black bubbles. riya asked for "more crisp, clean" (Dec 27), with Instinct as the inspiration.
 - A rec is a real card: photo, who vouched, the name in 22 bold, kind of place and address, then their own words. Once sent it becomes "Sent to Alexandra Zaoui" with the place inside. "Good call." is a card with the verified count.
 - What a friend did is a small line in the middle: "**Alexandra opened your rec** · V&O Salon". One per rec, always the latest.
 - Quick replies are white, full width and equal. The only black button is the main one on the card.
-- **Light or black, whichever the phone is set to** (riya, Dec 27). Same layout and type, only the colors change. In black, only the main button is light: bubbles, seals and the mic are dark grey, because riya found white bubbles too bold. Every color is a variable in `THEME` in `app/pages.py`; never write one straight into a rule.
+- **Light or black, whichever the phone is set to** (riya, Dec 27). Same layout, only the colors change. In black, only the main button is light: bubbles, seals and the mic are dark grey, because riya found white bubbles too bold. Every color is a variable in `THEME` in `app/pages.py`; never write one straight into a rule.
 - Inter everywhere. 15 to read, 13 for small print, 22 for a place, 34 for the city on the recs page.
 - In the chat, a rec without a photo simply has none. Recs made before the Google key was set are looked up once, and only a sure match is used.
 

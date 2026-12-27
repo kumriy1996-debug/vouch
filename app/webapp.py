@@ -339,15 +339,15 @@ def send_due_emails(base_url):
 CSS = pages.THEME + """
 *{box-sizing:border-box}html,body{margin:0;height:100%;overflow-x:hidden}
 body.chat{position:fixed;inset:0;overflow:hidden;overscroll-behavior:none;background:var(--chat)}
-body{background:var(--bg);color:var(--ink);font:400 15px/1.4 Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%}
-a{color:var(--ink);text-decoration:none}button,input{font:inherit;color:var(--ink)}button{cursor:pointer}input{-webkit-appearance:none}
+body{background:var(--bg);color:var(--ink);font:400 15px/1.45 Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;letter-spacing:-.006em;-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%}
+a{color:var(--ink);text-decoration:none}button,input{font:inherit;color:var(--ink)}button{cursor:pointer;-webkit-tap-highlight-color:transparent}button:active,a:active{opacity:.6}input{-webkit-appearance:none}
 [hidden]{display:none!important}
 p{margin:0}
 .grey{color:var(--grey)}
 .small,.agree{font-size:13px;color:var(--grey)}.agree{text-align:center;text-wrap:balance}.agree a,.small a{color:inherit;text-decoration:underline}
 .seal,.mic{color:var(--on-mark)}
-.seal{width:36px;height:36px;border-radius:18px;background:var(--mark);display:flex;align-items:center;justify-content:center;flex-shrink:0}
-.seal svg{width:15px;height:15px}.seal.s{width:20px;height:20px}.seal.s svg{width:10px;height:10px}
+.seal{width:32px;height:32px;border-radius:16px;background:var(--mark);display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.seal svg{width:13px;height:13px}.seal.s{width:20px;height:20px}.seal.s svg{width:10px;height:10px}
 .btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;height:46px;border:1px solid var(--ink);border-radius:23px;background:var(--ink);color:var(--on-ink);font-weight:600}
 .btn.soft{background:var(--card);color:var(--ink);border-color:var(--line)}
 .quiet{display:block;border:none;background:none;padding:0;font-size:13px;font-weight:500;color:var(--grey);text-align:center}
@@ -356,46 +356,47 @@ p{margin:0}
 
 /* the chat: yours, and the one your friend sees */
 .app{max-width:480px;margin:0 auto;height:100dvh;display:flex;flex-direction:column;overflow:hidden}
-.head{display:flex;align-items:center;gap:10px;padding:calc(env(safe-area-inset-top) + 12px) 16px 12px;background:var(--bg);border-bottom:1px solid var(--line);flex-shrink:0}
+.head{display:flex;align-items:center;gap:10px;min-height:calc(env(safe-area-inset-top) + 60px);padding:env(safe-area-inset-top) 20px 0;flex-shrink:0}
 .head b{font-size:16px;font-weight:600;flex-grow:1}.head .right{font-size:14px;font-weight:500;color:var(--grey);padding:10px 0}
 .head .back{padding:10px 8px 10px 0;display:flex}
-.log{flex:1 1 0;min-height:0;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:16px 14px;display:flex;flex-direction:column;gap:8px}
+.log{flex:1 1 0;min-height:0;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:12px 16px 16px;display:flex;flex-direction:column;gap:8px}
+.log{-webkit-mask-image:linear-gradient(transparent,black 14px);mask-image:linear-gradient(transparent,black 14px)}
 .log:before{content:"";flex-grow:1}.log>*{flex-shrink:0}
 .when{align-self:center;font-size:12px;color:var(--grey);margin:10px 0 2px}
-.me,.vo{max-width:80%;padding:10px 14px;white-space:pre-wrap;overflow-wrap:anywhere}
-.me{align-self:flex-end;background:var(--mark);color:var(--on-mark);border-radius:18px 18px 4px 18px}
-.vo{align-self:flex-start;background:var(--card);border:1px solid var(--line);border-radius:18px 18px 18px 4px}
+.me,.vo{max-width:80%;padding:10px 16px;white-space:pre-wrap;overflow-wrap:anywhere}
+.me{align-self:flex-end;background:var(--mark);color:var(--on-mark);border-radius:20px 20px 6px 20px;margin-top:10px}
+.vo{align-self:flex-start;background:var(--card);border-radius:20px 20px 20px 6px}
 .typing{color:var(--grey);letter-spacing:2px}.me.typing{color:var(--on-mark)}
-.card,.sent,.good{align-self:flex-start;width:78%;max-width:320px;background:var(--card);border:1px solid var(--line);border-radius:20px 20px 20px 4px;overflow:hidden}
+.card,.sent,.good{align-self:flex-start;width:78%;max-width:320px;background:var(--card);border-radius:20px 20px 20px 6px;overflow:hidden}
 .card img{display:block;width:100%;height:210px;object-fit:cover}
-.card .in{padding:14px 16px 16px}
+.card .in{padding:16px}
 .by{display:flex;align-items:center;gap:7px;font-size:13px;color:var(--soft);margin-bottom:8px}
 .by i{font-style:normal;width:20px;height:20px;border-radius:10px;background:var(--face);font-size:10px;font-weight:600;display:flex;align-items:center;justify-content:center;color:var(--ink)}
 h2{margin:0;font-size:22px;font-weight:var(--title);letter-spacing:-.02em;line-height:1.2;overflow-wrap:anywhere}
 .det{font-size:13px;color:var(--grey);margin-top:4px}
-.quote{margin-top:12px}
-.act{margin-top:14px;display:flex;flex-direction:column;gap:12px}
-.sent{padding:12px}
+.quote{margin-top:10px}
+.act{margin-top:16px;display:flex;flex-direction:column;gap:12px}
+.sent{padding:14px 16px 16px}
 .sent .t{display:flex;align-items:center;gap:8px;font-weight:600}.sent .t span:nth-child(2){flex-grow:1;min-width:0}
-.mini{display:flex;gap:10px;align-items:center;background:var(--inset);border-radius:12px;padding:8px;margin-top:10px}
-.mini img{width:46px;height:46px;border-radius:9px;object-fit:cover;flex-shrink:0}
-.mini div{min-width:0;padding:2px 4px}.mini b{display:block;font-size:14px;font-weight:600}.mini span{display:block;font-size:13px;line-height:1.35;color:var(--grey);margin-top:2px}
-.pill{align-self:center;max-width:100%;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:6px 12px;font-size:12px;color:var(--grey);text-align:center}.pill b{color:var(--ink);font-weight:600}
-.good .in{padding:18px 18px 16px}.good h2{margin-top:14px}.good p{margin-top:6px;color:var(--soft)}
-.good .n{display:flex;align-items:center;justify-content:space-between;border-top:1px solid var(--line);padding:12px 18px;font-size:12px;line-height:1.5;color:var(--grey)}.good .n b{font-size:24px;font-weight:var(--title);color:var(--ink)}
+.mini{display:flex;gap:12px;align-items:center;margin-top:12px}
+.mini img{width:52px;height:52px;border-radius:12px;object-fit:cover;flex-shrink:0}
+.mini div{min-width:0}.mini b{display:block;font-size:15px;font-weight:600}.mini span{display:block;font-size:13px;line-height:1.35;color:var(--grey);margin-top:2px}
+.pill{align-self:center;max-width:100%;padding:6px 12px;font-size:12px;color:var(--grey);text-align:center}.pill b{color:var(--grey);font-weight:600}
+.good .in{padding:16px 16px 14px}.good h2{margin-top:14px}.good p{margin-top:4px;color:var(--soft)}
+.good .n{display:flex;align-items:center;justify-content:space-between;border-top:1px solid var(--line);margin:0 16px;padding:12px 0 14px;font-size:12px;line-height:1.5;color:var(--grey)}.good .n b{font-size:24px;font-weight:var(--title);color:var(--ink)}
 .replies{align-self:flex-start;width:78%;max-width:320px;display:flex;flex-direction:column;gap:6px}
-.reply{width:100%;height:44px;background:var(--card);border:1px solid var(--line);border-radius:14px;font-weight:600}
+.reply{width:100%;height:46px;background:var(--card);border:none;border-radius:23px;font-weight:600}
 .mail{align-self:flex-start;width:78%;max-width:320px;display:flex;gap:12px;align-items:center}.mail button{border:none;background:none;padding:0;font-weight:600}
-.foot{background:var(--bg);border-top:1px solid var(--line);padding:10px 14px calc(env(safe-area-inset-bottom) + 10px);flex-shrink:0}
+.foot{padding:8px 16px calc(env(safe-area-inset-bottom) + 12px);flex-shrink:0}
 .kb .foot{padding-bottom:10px}.kb .hint{display:none}
 .foot form{display:flex;gap:10px;align-items:center}
-.foot input{flex:1;height:42px;border:1px solid var(--line);border-radius:21px;background:var(--field);padding:0 16px;font-size:16px;outline:none;min-width:0}
+.foot input{flex:1;height:44px;border:none;border-radius:22px;background:var(--card);padding:0 16px;font-size:16px;outline:none;min-width:0}
 .mic{width:44px;height:44px;border-radius:22px;border:none;background:var(--mark);display:flex;align-items:center;justify-content:center;flex-shrink:0;padding:0}
 #sendnote,.send{background:var(--ink);color:var(--on-ink)}
 .foot input:placeholder-shown+.send{display:none}
 .rec{display:flex;align-items:center;gap:10px}
-.rec .drop{width:44px;height:44px;border:none;border-radius:22px;background:var(--fill);display:flex;align-items:center;justify-content:center;flex-shrink:0;padding:0}
-.rec .live{flex:1;min-width:0;height:44px;border-radius:22px;background:var(--field);border:1px solid var(--line);display:flex;align-items:center;gap:10px;padding:0 16px}
+.rec .drop{width:44px;height:44px;border:none;border-radius:22px;background:var(--card);display:flex;align-items:center;justify-content:center;flex-shrink:0;padding:0}
+.rec .live{flex:1;min-width:0;height:44px;border-radius:22px;background:var(--card);display:flex;align-items:center;gap:10px;padding:0 16px}
 .rec .live i{width:8px;height:8px;border-radius:4px;background:var(--ink);flex-shrink:0;animation:beat 1.2s ease-in-out infinite}@keyframes beat{50%{opacity:.2}}
 .rec canvas{flex:1;min-width:0;height:26px}.rec time{font-size:14px;font-variant-numeric:tabular-nums;color:var(--grey)}
 .hint{padding:8px 14px 0;text-align:center}
@@ -420,9 +421,9 @@ def shell(title, body, head_extra="", body_class=""):
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>{e(title)}</title>{head_extra}
-{pages.BAR_COLOR}
+{pages.bar_color("#F5F5F7" if body_class == "chat" else "#FFFFFF")}
 <link rel="apple-touch-icon" href="/app/icon-180.png"><link rel="icon" href="/app/icon-192.png">
-<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&display=swap" rel="stylesheet">
 <style>{CSS}</style></head><body class="{body_class}">{body}</body></html>"""
 
 
@@ -738,7 +739,7 @@ def friend_page(r, sender_name, base_url, viewer=None, known=False, just_tapped=
 
 def manifest(u):
     return {"name": "Vouch", "short_name": "Vouch", "start_url": f"/app/u/{u['token']}", "scope": "/app/",
-            "display": "standalone", "background_color": "#F5F5F7", "theme_color": "#FFFFFF",
+            "display": "standalone", "background_color": "#F5F5F7", "theme_color": "#F5F5F7",
             "icons": [{"src": "/app/icon-192.png", "sizes": "192x192", "type": "image/png"},
                       {"src": "/app/icon-512.png", "sizes": "512x512", "type": "image/png"}]}
 

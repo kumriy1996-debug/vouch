@@ -107,10 +107,16 @@ THEME = """
 @media (prefers-color-scheme:dark){:root{--bg:#000;--chat:#000;--card:#1C1C1E;--inset:#2C2C2E;--field:#1C1C1E;--fill:#2C2C2E;--raised:#48484A;--line:#2C2C2E;--ink:#E5E5EA;--on-ink:#111;--mark:#3A3A3C;--on-mark:#E5E5EA;--title:600;--soft:#D1D1D6;--grey:#98989D;--face:#3A3A3C}
 .face,.person span:not(.all){background:#3A3A3C!important}}
 """
-BAR_COLOR = '<meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme:light)"><meta name="theme-color" content="#000000" media="(prefers-color-scheme:dark)">'
+
+
+def bar_color(light="#FFFFFF"):
+    """Blends the phone's status bar into the page."""
+    return f'<meta name="theme-color" content="{light}" media="(prefers-color-scheme:light)"><meta name="theme-color" content="#000000" media="(prefers-color-scheme:dark)">'
+
+
 CSS = THEME + """
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%}
-a{color:var(--ink);text-decoration:none}button,select{font:inherit;color:var(--ink);cursor:pointer}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%;letter-spacing:-.006em}
+a{color:var(--ink);text-decoration:none}button,select{font:inherit;color:var(--ink);cursor:pointer;-webkit-tap-highlight-color:transparent}button:active,a:active{opacity:.6}
 .wrap{max-width:430px;margin:0 auto;min-height:100vh;display:flex;flex-direction:column;padding-bottom:110px}
 .top{display:flex;align-items:center;justify-content:space-between;padding:22px 20px 0}
 .brand{display:flex;align-items:center;gap:7px;font-size:16px;font-weight:var(--title);letter-spacing:-.02em}
@@ -130,17 +136,17 @@ a{color:var(--ink);text-decoration:none}button,select{font:inherit;color:var(--i
 .chip.on{background:var(--mark);color:var(--on-mark);font-weight:600}
 .chip.icon{width:34px;padding:0;justify-content:center}
 .list{padding:14px 20px 0}
-.row{display:flex;align-items:center;gap:12px;padding:9px 0;border-top:1px solid var(--line)}
-.tile{width:46px;height:46px;border-radius:11px;background:var(--fill);flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:600;color:var(--soft);object-fit:cover}
+.row{display:flex;align-items:center;gap:14px;padding:8px 0}
+.tile{width:52px;height:52px;border-radius:12px;background:var(--fill);flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:600;color:var(--soft);object-fit:cover}
 .name{font-size:16px;font-weight:600;letter-spacing:-.01em}.sub{font-size:13px;color:var(--grey);margin-top:2px}
 .grow{flex-grow:1;min-width:0}
 .faces{display:flex}.face{width:26px;height:26px;border-radius:13px;border:2px solid var(--bg);box-sizing:content-box;font-size:11px;font-weight:600;display:flex;align-items:center;justify-content:center;margin-left:-9px}.face:first-child{margin-left:0}
 .more{font-size:13px;font-weight:500;color:var(--grey);margin-left:6px}
 .dot{width:9px;height:9px;border-radius:5px;background:var(--ink);margin:0 6px}
 .empty{padding:40px 0;text-align:center;font-size:15px;color:var(--grey)}
-.bar{position:fixed;left:0;right:0;bottom:0;background:var(--bg);border-top:1px solid var(--line)}
+.bar{position:fixed;left:0;right:0;bottom:0;background:linear-gradient(transparent,var(--bg) 24px);padding-top:16px}
 .bar div{max-width:430px;margin:0 auto;display:flex;gap:10px;padding:14px 20px 30px}
-.btn{flex-grow:1;height:50px;border-radius:25px;border:none;background:var(--ink);color:var(--on-ink);font:600 16px Inter,-apple-system,sans-serif;cursor:pointer}
+.btn{flex-grow:1;height:50px;border-radius:25px;border:none;background:var(--ink);color:var(--on-ink);font:600 16px Inter,-apple-system,sans-serif;cursor:pointer;-webkit-tap-highlight-color:transparent}button:active,a:active{opacity:.6}
 .toast{position:fixed;left:50%;bottom:110px;transform:translateX(-50%);width:calc(min(430px,100%) - 40px);background:var(--ink);color:var(--on-ink);border-radius:14px;padding:12px 14px;font-size:14px;font-weight:600;display:none}
 .toast small{display:block;font-weight:400;opacity:.7;font-size:13px;margin-top:2px}
 h1.list-title{margin:28px 20px 0;font-size:34px;font-weight:var(--title);letter-spacing:-.035em;line-height:1.1}
@@ -149,6 +155,7 @@ dialog{background:var(--card);width:100%;max-width:480px;margin:auto auto 0;bord
 dialog::backdrop{background:rgba(0,0,0,.28)}
 dialog label{display:flex;align-items:center;justify-content:space-between;height:58px;gap:20px}
 dialog select{border:none;background:none;color:var(--grey);text-align:right;text-align-last:right;direction:rtl;height:44px;min-width:0;max-width:65%;padding:0 18px 0 0;-webkit-appearance:none;appearance:none;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='14' fill='none' stroke='%23A9A9AE' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m1 1 6 6-6 6'/%3E%3C/svg%3E") no-repeat right center}
+dialog select:focus{outline:none;color:var(--ink)}
 dialog .btn{width:100%;margin-top:18px}
 """
 
@@ -161,8 +168,8 @@ SLIDERS = '<svg width="16" height="14" viewBox="0 0 16 14" fill="none" stroke="c
 def page(title, body):
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>{e(title)}</title>
-<meta property="og:title" content="{e(title)}"><meta property="og:site_name" content="Vouch">{BAR_COLOR}
-<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<meta property="og:title" content="{e(title)}"><meta property="og:site_name" content="Vouch">{bar_color()}
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&display=swap" rel="stylesheet">
 <style>{CSS}</style></head><body><div class="wrap">{body}</div></body></html>"""
 
 
@@ -190,6 +197,8 @@ def people_html(items, base, city, area, cat, frm):
     for i in items:
         for n in i.get("to", [i.get("from")]):
             counts[n] = counts.get(n, 0) + 1
+    if len(counts) < 2 and not frm:  # nothing to choose between
+        return ""
     top = sorted(counts, key=lambda n: -counts[n])[:4]
     if frm and frm not in top:  # picked in the filter sheet
         top = top[:3] + [frm]
@@ -206,6 +215,8 @@ def top_html(items, city, area, cat, frm, person_label, base):
     cats = [c for c in cats_of(items) if c != "Other"]
     people = sorted({n for i in items for n in i.get("to", [i.get("from")]) if n})
     areas = sorted({i["area"] for i in items if i["area"] and city in (i["city"], ALL_PLACES)})
+    if len(cats) < 2 and not cat:
+        cats = []
     shown = cats[:4] if not cat or cat in cats[:4] else cats[:3] + [cat]  # the rest are in the sheet
     chips = "".join(f'<a class="chip{" on" if c == cat else ""}" href="{e(link(base, city=city, area=area, cat="" if c == cat else c, **{"from": frm}))}">{e(c)}</a>' for c in shown)
     sheet = f"""<dialog id="filter" aria-label="Filter" onclick="if(event.target===this)this.close()"><form action="{e(base)}">
