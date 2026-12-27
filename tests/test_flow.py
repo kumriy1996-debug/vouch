@@ -626,13 +626,20 @@ def test_saving_takes_one_tap(env):
     c, path, rec_id = app_user_with_rec(env)
     c.get(f"/r/{rec_id}", headers={"user-agent": "iPhone Safari"})
     r = c.post(f"/r/{rec_id}/went", data={"a": "someday"})
-    assert "I’ve got it." in r.text and "email" not in r.text  # no email service set up: never asked
+    assert "I’ve got it. And you are?" in r.text and 'value="Alexandra"' in r.text and "Not now" in r.text
     token = r.headers["set-cookie"].split("vouch=")[1].split(";")[0]  # their phone remembers them, with no sign-up
     assert "V&amp;O Salon" in c.get(f"/app/u/{token}/recs/received").text
-    assert ">Riya vouched for" in c.get(f"/app/u/{token}").text
-    assert "Alexandra saved it" in c.get(path + "/log").text
+    chat = c.get(f"/app/u/{token}").text  # kept, even if they stop here
+    assert ">Riya vouched for" in chat and "if(true&&!standalone" in chat  # and offered the Home Screen
+    c.cookies.set("vouch", token)
+    r = c.post(f"/r/{rec_id}/save", data={"name": "Alex", "email": "Alex@Example.com"}, follow_redirects=False)
+    assert r.headers["location"] == f"/app/u/{token}"
+    me = env.db.user_by_token(token)
+    assert (me["name"], me["email"]) == ("Alex", "alex@example.com") and me["agreed_at"]
+    assert "And you are?" not in tap(c, rec_id, "someday")  # once
+    assert "Alex saved it" in c.get(path + "/log").text and "example.com" not in c.get(path + "/log").text
     days_pass(env, 31)
-    assert ASK in c.get(path + "/log").text
+    assert ASK.replace("Alexandra", "Alex") in c.get(path + "/log").text
 
 
 def test_fine_stays_private(env):

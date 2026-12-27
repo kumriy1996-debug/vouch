@@ -139,11 +139,11 @@ How Vouch runs in the pilot, on any phone, with no WhatsApp and no sign-up. **No
 1. Opens `<PUBLIC_BASE_URL>/app`. One line says what Vouch is: "Send a friend somewhere you love. I’ll tell you when they love it." They type or say "V&O on Newbury for Alexandra, ask for Bona".
 2. Vouch answers with the card, and **Send to Alexandra** on it. The first time only, there's a line for their name.
 3. The button opens the phone's share sheet, so the rec arrives as a normal text from them, with a link (`/r/<id>`) and a preview ("Riya vouched for V&O Salon").
-4. The card becomes "Sent to Alexandra Zaoui", with **Edit** on it until the friend has been. Big news gets its own message: "Alexandra went to V&O Salon and loved it." The Home Screen hint waits until the second rec.
+4. The card becomes "Sent to Alexandra Zaoui", with **Edit** on it until the friend has been. Big news gets its own message: "Alexandra went to V&O Salon and loved it." The Home Screen hint waits until the second rec, or comes with the first one a friend sent them.
 
 **Friend** (no account, no name, nothing to install), also a chat
 1. Taps the link: the card from Riya, **Open in Google Maps**, and one reply: "Save". Nobody is asked if or when they'll go (riya, Dec 27: "I don't like the do you think you'll try it thing").
-2. Save: one tap, and it's in their own Vouch, in the chat and in Received. Their phone remembers them, still with no sign-up.
+2. Save: one tap, and it's in their own Vouch, in the chat and in Received. Then, for someone new, a small profile (riya, Dec 27): "I’ve got it. And you are?" First name (filled in from what the sender called them), Email, **Done**, "Not now". The place is kept either way, there's no password, and people already on Vouch never see it. Then their chat, with the Home Screen hint. Email can't sign anyone back in until a domain and an email service are set up, so nothing on screen promises it.
 3. Someone who already uses Vouch has nothing to tap: "I’ve got it. It’s in your Vouch." iPhones open links in Safari, never in a Home Screen app, so the rec is also waiting in their chat there.
 4. When they come back a day or more later, or through the sender's nudge: "Did you make it?" [Loved it] [It was fine] [Not yet]. The three look the same on purpose, so the answers stay honest.
 5. **Vouch for a place** makes them a sender.
@@ -191,7 +191,7 @@ App copy:
 - For a sent rec: "Sent to Alexandra Zaoui", then "Alexandra opened your rec" / "Alexandra saved it"
 - News: "Has Alexandra been to V&O Salon?" **Ask Alexandra** / "Alexandra went to V&O Salon." / "Good call. Alexandra went to V&O Salon and loved it.", both with "Verified recs. Friends who went because of you" and the count
 - After the first send, only with email on: "Want me to write when Alexandra goes?"
-- Friend: "Save" → "I’ve got it. It’s in your Vouch." (and with email on, "Want a reminder?") / "Did you make it?" → "Riya will love that." or "Good to know.", then "Where do you send everyone?" / after "Not yet": "No rush."
+- Friend: "Save" → "I’ve got it. And you are?" First name, Email, **Done**, "Not now" / already on Vouch: "I’ve got it. It’s in your Vouch." / "Did you make it?" → "Riya will love that." or "Good to know.", then "Where do you send everyone?" / after "Not yet": "No rush."
 - Edit, until the friend has been: "What did I get wrong?" Place, For, In your words, **Save**, "Back", "Take it back". Changing who it's for turns it back into a card to send. A deleted rec's link says "This one’s gone."
 - Trouble: "Give me a place and a person. I’ll take it from there." / "I can’t hear voice notes yet. Type it for now." / "That one got away from me. Send it again?"
 - Voice: "That was quick. Tap the mic, talk, then tap the arrow." / "I didn’t hear anything. Try again, a little closer." / "I can’t hear you yet. Allow the microphone for this page, or type it." / "This browser can’t record. Type it instead."

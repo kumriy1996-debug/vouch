@@ -71,13 +71,14 @@ def set_name(u, name):
 
 
 def set_email(u, email, base_url):
-    """Saves it and emails their private link, which is also how they get back in on a new phone."""
+    """Saves it. Once an email service is set up, also emails their private link, which is how they get back in on a new phone."""
     email = email.strip().lower()
-    if not (services.email_on() and re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email)):
+    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
         return
     db.x("UPDATE users SET email=? WHERE phone=?", (email, u["phone"]))
     agree(u)
-    send_link(db.user(u["phone"]), base_url)
+    if services.email_on():
+        send_link(db.user(u["phone"]), base_url)
 
 
 def send_link(u, base_url):
@@ -510,6 +511,7 @@ h2{margin:0;font-size:22px;font-weight:var(--title);letter-spacing:-.02em;line-h
 .replies{align-self:flex-start;width:78%;max-width:320px;display:flex;flex-direction:column;gap:6px}
 .reply{width:100%;min-height:46px;padding:8px 16px;background:var(--card);border:none;border-radius:23px;font-weight:600}
 .reply small{display:block;margin-top:1px;font-size:13px;font-weight:400;color:var(--grey)}
+.card .line+.line{margin-top:8px}
 .mail{align-self:flex-start;width:78%;max-width:320px;display:flex;gap:12px;align-items:center}.mail button{border:none;background:none;padding:0;font-weight:600}
 .foot{padding:8px 16px calc(env(safe-area-inset-bottom) + 12px);flex-shrink:0}
 .kb .foot{padding-bottom:10px}.kb .hint{display:none}
@@ -616,9 +618,9 @@ def gone_page():
 
 
 def privacy_page():
-    parts = (("What I keep", "Your first name, what you tell me, the recs you send and receive, when a rec link is opened and on what kind of phone or browser, when you think you’ll go, and how it was. Your email, only if you give it."),
-             ("What it’s for", "Delivering recs, asking if you made it, finding you a place when you ask, and learning what kind of places you like. Your email is for reminders and for getting back in."),
-             ("Who sees it", "A friend sees the rec you send them. When a friend sends you one, they see that you opened it, when you plan to go, and whether you went. They see “Loved it”, but never “It was fine”. If you share a list, anyone with its link sees the places on it. Riya and Alexandra, who run Vouch, can see everything during the pilot."),
+    parts = (("What I keep", "Your first name and email, if you give them. What you tell me, the recs you send, receive and save, when a rec link is opened and on what kind of phone or browser, and how it was."),
+             ("What it’s for", "Delivering recs, asking if you made it, finding you a place when you ask, and learning what kind of places you like. Your email is so Vouch can reach you: reminders, and getting you back in. Nothing else."),
+             ("Who sees it", "A friend sees the rec you send them. When a friend sends you one, they see that you opened or saved it, your first name, and whether you went. Never your email. They see “Loved it”, but never “It was fine”. If you share a list, anyone with its link sees the places on it. Riya and Alexandra, who run Vouch, can see everything during the pilot."),
              ("Who helps", "Anthropic reads your message to understand it. Google finds the place. OpenAI turns voice notes into text. Resend delivers email. Railway stores the data."),
              ("Leaving", "Ask Riya or Alexandra and they’ll delete what I have about you."))
     body = '<main class="start"><h1>How I use your recs</h1>' + "".join(f"<section><h2>{h}</h2><p>{t}</p></section>" for h, t in parts) + "</main>"
@@ -833,8 +835,9 @@ if(mic){
 
 def chat_page(u, base_url):
     token = u["token"]
-    # The Home Screen hint waits until the second rec: by then it's worth having.
+    # The Home Screen hint waits until the second rec, or comes with the first one a friend sent you: by then it's worth having.
     regular = db.q1(f"SELECT COUNT(*) n FROM recs WHERE sender=? AND {db.SENT}", (u["phone"],))["n"] >= 2
+    came_for_a_rec = not regular and db.q1("SELECT 1 FROM recs WHERE recipient=?", (u["phone"],)) and not db.q1("SELECT 1 FROM recs WHERE sender=?", (u["phone"],))
     recs = f'<a class="right" href="/app/u/{e(token)}/recs">Recs</a>'
     ask = "Message" if regular else ASK  # they know what to say by now
     voice = bool(services.OPENAI_API_KEY)  # the mic shows only once speech-to-text is set up
@@ -866,7 +869,7 @@ function share(s,btn){{
  if(navigator.share){{navigator.share({{text:s.text,url:s.url}}).then(done).catch(function(){{}});return;}}
  (navigator.clipboard?navigator.clipboard.writeText((s.text?s.text+' ':'')+s.url):Promise.resolve()).then(function(){{btn.textContent='Link copied';done();}});}}
 {RECORDER_JS}{MENU_JS}var standalone=window.navigator.standalone||matchMedia('(display-mode: standalone)').matches;
-if({json.dumps(regular)}&&!standalone&&/iPhone|iPad/.test(navigator.userAgent))document.getElementById('hint').hidden=false;
+if({json.dumps(bool(regular or came_for_a_rec))}&&!standalone&&/iPhone|iPad/.test(navigator.userAgent))document.getElementById('hint').hidden=false;
 if('serviceWorker' in navigator)navigator.serviceWorker.register('/app/sw.js',{{scope:'/app/'}}).catch(function(){{}});
 log.dataset.h=log.innerHTML;down();setInterval(refresh,8000);
 document.addEventListener('visibilitychange',function(){{if(!document.hidden)refresh();}});
@@ -889,13 +892,18 @@ def friend_talk(r, who, known, just_tapped, ask_visit, viewer):
     if just_tapped and r["answer"] == "not_yet":
         return me("not_yet", ANSWERS) + vo("No rush.")
     if viewer and r["recipient"] == viewer["phone"]:  # they use Vouch, so it's already in their chat and their Received list
-        remind = ""
-        if services.email_on() and not viewer["email"]:
-            remind = vo("Want a reminder?") + f'<form class="mail" method="post" action="{url}/save"><input class="line" type="email" name="email" placeholder="Your email" aria-label="Your email" autocomplete="email" required maxlength="200"><button>Yes</button></form>'
-        return (me(SAVE, PLANS) if just_tapped else "") + vo("I’ve got it. It’s in your Vouch.") + remind
+        if just_tapped and not viewer["name"]:  # new here: a small profile, once. The place is kept either way
+            return me(SAVE, PLANS) + vo("I’ve got it. And you are?") + profile_form(url, first(r["recipient_name"] or ""), f"/app/u/{e(viewer['token'])}")
+        return (me(SAVE, PLANS) if just_tapped else "") + vo("I’ve got it. It’s in your Vouch.")
     if viewer and viewer["phone"] == r["sender"]:
         return ""
     return replies(url + "/went", {SAVE: PLANS[SAVE]}) + agree_line
+
+
+def profile_form(url, name, chat):
+    return f"""<form class="card" method="post" action="{url}/save"><div class="in"><input class="line" name="name" value="{e(name)}" placeholder="First name" aria-label="First name" autocomplete="given-name" required maxlength="40">
+<input class="line" type="email" name="email" placeholder="Email" aria-label="Email" autocomplete="email" required maxlength="200">
+<div class="act"><button class="btn">Done</button><a class="quiet" href="{chat}">Not now</a></div></div></form>"""
 
 
 def thanks(r, who):
@@ -910,7 +918,7 @@ def friend_page(r, sender_name, base_url, viewer=None, known=False, just_tapped=
          (f'<meta property="og:image" content="{e(base_url)}/photo/{e(r["id"])}">' if r["photo_name"] else "")
     talk = friend_talk(r, who, known, just_tapped, ask_visit, viewer)
     body = f"""<div class="app">{head_bar(f"/app/u/{viewer['token']}" if viewer else "")}
-<div class="log" id="log"><div class="when" data-ts="{e(r["created_at"])}"></div>{card(r, who, maps_button(r))}{talk}</div></div>
+<div class="log" id="log"><div class="when" data-ts="{e(r["created_at"])}"></div>{card(r, who, maps_button(r, "btn soft" if "And you are?" in talk else "btn"))}{talk}</div></div>
 <script>{FIT}down();</script>"""
     return shell(f"{who} vouched for {r['business']}", body, og, "chat")
 

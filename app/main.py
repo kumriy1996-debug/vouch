@@ -227,16 +227,17 @@ def rec_answer(rec_id: str, request: Request, a: str = Form("")):
 
 
 @app.post("/r/{rec_id}/save")
-def rec_save(rec_id: str, request: Request, email: str = Form("")):
-    """The friend keeps the place. That makes them a Vouch user, still with nothing to fill in."""
+def rec_save(rec_id: str, request: Request, name: str = Form(""), email: str = Form("")):
+    """The friend's small profile after Save, or "Vouch for a place". Either way they're a Vouch user, and it goes to their chat."""
     r, viewer = _friend(rec_id, request)
     viewer = viewer or webapp.new_user()
     webapp.agree(viewer)
     webapp.claim(r, viewer["token"])
+    if not viewer["name"]:
+        webapp.set_name(viewer, name)
     if email.strip():
         webapp.set_email(viewer, email, PUBLIC_BASE_URL)
-    been = r["answer"] in db.WENT  # after a visit they can send their own; before one, show the saved place
-    return _remember(RedirectResponse(f"/app/u/{viewer['token']}" + ("" if been else "/recs/received"), status_code=303), viewer["token"])
+    return _remember(RedirectResponse(f"/app/u/{viewer['token']}", status_code=303), viewer["token"])
 
 
 @app.get("/photo/{rec_id}")
