@@ -17,6 +17,10 @@ ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "")
 CLAUDE_MODEL = os.environ.get("CLAUDE_MODEL", "claude-sonnet-5-5")
 GOOGLE_MAPS_API_KEY = os.environ.get("GOOGLE_MAPS_API_KEY", "")
 OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "")
+TRANSCRIBE_MODEL = os.environ.get("TRANSCRIBE_MODEL", "gpt-transcribe")
+# Email (resend.com), optional. Until both are set, Vouch never asks anyone for an email address.
+RESEND_API_KEY = os.environ.get("RESEND_API_KEY", "")
+EMAIL_FROM = os.environ.get("EMAIL_FROM", "")  # e.g. Vouch <hello@yourdomain.com>, on a domain verified in Resend
 TWILIO_ACCOUNT_SID = os.environ.get("TWILIO_ACCOUNT_SID", "")
 TWILIO_AUTH_TOKEN = os.environ.get("TWILIO_AUTH_TOKEN", "")
 TWILIO_WHATSAPP_FROM = os.environ.get("TWILIO_WHATSAPP_FROM", "whatsapp:+14155238886")
@@ -76,13 +80,20 @@ INTERPRET_SYSTEM = """You read WhatsApp messages (and voice-note transcripts) se
 Vouch sends a person's recommendation of a place to a friend, then checks later whether the friend went.
 Typical message: "Vouch V&O on Newbury to Alexandra Zaoui. Tell her to ask for Bona, she's my favorite."
 Only use send_rec when both a place and a person are named. If something is missing, use chat and ask for just that, in one short line (e.g. "Who's it for?").
-Vouch's voice: short, calm, confident. Never "Great choice!", never "I found...", no exclamation marks, no emoji.
-For a greeting or "how does this work": "Tell me a place and who it's for. A voice note works too." """
+Vouch's voice: the friend who remembers every good rec. Warm, a little dry, very few words. Speaks as "I". One sentence, two at most.
+Never gives its own opinion of a place, never flatters, never explains itself, no exclamation marks, no emoji, never "Great choice!" or "I found...".
+Missing the person: "Who's it for?" Missing the place: "Where are you sending them?" A greeting or "how does this work": "Give me a place and a person. I'll take it from there." """
 INTERPRET_SYSTEM += "\nIf they send it to themselves (\"to me\", \"send me\"), use send_rec with recipient_name \"me\"."
 INTERPRET_SYSTEM += "\nAnswer with the JSON object only. Use an empty string for any field that doesn't apply."
 
 
-def interpret(text, image_b64=None, image_type=None, known_contacts=()):
+# In the app you can also ask Vouch for a place. It answers from what friends vouched for, never from Claude.
+ASK_CATEGORIES = ["Restaurants", "Hair", "Coffee", "Bars", "Nails", "Fitness", "Spa", "Doctors", "Shopping", "Hotels", ""]
+ASK_SYSTEM = """
+If they're asking you for a place ("Dinner in Nolita on Friday?", "Who does good hair in Boston?"), use find_rec, with where in location_hint (only the neighborhood or city, spelled out: New York, not NYC) and the kind of place in category. Never name a place yourself."""
+
+
+def interpret(text, image_b64=None, image_type=None, known_contacts=(), can_ask=False):
     import anthropic
 
     client = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY)
@@ -92,6 +103,10 @@ def interpret(text, image_b64=None, image_type=None, known_contacts=()):
     content.append({"type": "text", "text": text or "(no text)"})
     system = INTERPRET_SYSTEM + ("\nPeople this user has sent recs to before: " + ", ".join(known_contacts) if known_contacts else "")
     schema = dict(INTERPRET_TOOL["input_schema"])
+    if can_ask:
+        system += ASK_SYSTEM
+        schema["properties"] = {**schema["properties"], "intent": {"type": "string", "enum": ["send_rec", "my_recs", "find_rec", "chat"]},
+                                "category": {"type": "string", "enum": ASK_CATEGORIES, "description": "For find_rec only: the kind of place. Empty if they didn't say."}}
     schema["required"] = list(schema["properties"])  # structured outputs: every field present ("" when unused)
     schema["additionalProperties"] = False
     resp = client.messages.create(
@@ -258,9 +273,22 @@ def transcribe(audio, content_type):
     ext = "ogg" if "ogg" in content_type else content_type.split("/")[-1]
     r = httpx.post("https://api.openai.com/v1/audio/transcriptions",
                    headers={"Authorization": f"Bearer {OPENAI_API_KEY}"},
-                   files={"file": (f"note.{ext}", audio, content_type)}, data={"model": "whisper-1"}, timeout=120)
+                   files={"file": (f"note.{ext}", audio, content_type)}, data={"model": TRANSCRIBE_MODEL}, timeout=120)
     r.raise_for_status()
     return r.json().get("text", "").strip()
+
+
+def email_on():
+    return bool(RESEND_API_KEY and EMAIL_FROM)
+
+
+def send_email(to, subject, text):
+    r = httpx.post("https://api.resend.com/emails", headers={"Authorization": f"Bearer {RESEND_API_KEY}"},
+                   json={"from": EMAIL_FROM, "to": [to], "subject": subject, "text": text}, timeout=30)
+    if r.status_code >= 300:
+        log.error("email failed %s: %s", r.status_code, r.text[:400])
+        return False
+    return True
 
 
 def b64(data):

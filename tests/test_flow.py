@@ -39,8 +39,11 @@ def env(monkeypatch):
         "maps_url": "https://maps.google.com/?cid=123", "place_id": "place-vo" if "v" in business.lower() else "place-" + business,
         "photo_name": "places/vo/photos/1"})
 
-    def fake_interpret(text, image_b64=None, image_type=None, known_contacts=()):
+    def fake_interpret(text, image_b64=None, image_type=None, known_contacts=(), can_ask=False):
         t = text.lower()
+        if can_ask and "?" in t:
+            return {"intent": "find_rec", "location_hint": "Back Bay, Boston" if "back bay" in t else ("Nolita" if "nolita" in t else ""),
+                    "category": "Hair" if "hair" in t else ""}
         if "my recs" in t:
             return {"intent": "my_recs"}
         if "vouch" in t or "send" in t:
@@ -267,45 +270,56 @@ def test_vouch_to_yourself(env):
     assert last_to(env, RIYA).startswith("*Good call.*")
 
 
+def signup(env, name):
+    """Someone who has already sent a rec, so Vouch knows their first name. Their phone has the cookie."""
+    webapp = sys.modules["app.webapp"]
+    u = webapp.new_user()
+    webapp.set_name(u, name)
+    env.client.cookies.set("vouch", u["token"])
+    return "/app/u/" + u["token"]
+
+
 def test_app_send_by_share_sheet(env):
     """The Home Screen app: tell Vouch, send the card yourself, the friend opens and answers, you see Good call."""
     c = env.client
-    assert "Your first name" in c.get("/app").text
-    r = c.post("/app/start", data={"name": "Riya"}, follow_redirects=False)
+    assert "Where do you send everyone?" in c.get("/app").text
+    r = c.post("/app/start", data={"text": "Vouch V&O on Newbury to Alexandra Zaoui. Tell her to ask for Bona."}, follow_redirects=False)
     assert r.status_code == 303
     path = r.headers["location"]
     token = path.rsplit("/", 1)[1]
     assert "vouch=" + token in r.headers["set-cookie"]  # remembered on this phone
     assert '"start_url": "' + path in c.get(path + "/manifest.json").text.replace('":"', '": "')
     assert c.get("/app/icon-180.png").status_code == 200
-
-    c.post(path + "/say", data={"text": "Vouch V&O on Newbury to Alexandra Zaoui. Tell her to ask for Bona."})
     rec = env.db.q1("SELECT * FROM recs")
     assert rec["recipient"] == "" and rec["checkin_due"] == ""
     log = c.get(path + "/log").text
-    assert "Send to Alexandra" in log and "Riya vouched for" in log
+    assert "Send to Alexandra" in log and "Your first name" in log and "you accept the" in log
     assert not env.sent  # nothing goes out over WhatsApp: Riya sends it herself
 
-    c.post(f"{path}/shared/{rec['id']}")
-    assert "Sent to Alexandra Zaoui" in c.get(path + "/log").text
+    c.post(f"{path}/shared/{rec['id']}", data={"name": "Riya"})
+    log = c.get(path + "/log").text
+    assert "Sent to Alexandra" in log and "Your first name" not in log
+    assert env.db.user_by_token(token)["agreed_at"]
+    c.cookies.clear()
 
     # Alexandra taps the link Riya texted her: the rec card, not a redirect
     page = c.get(f"/r/{rec['id']}", headers={"user-agent": "iPhone Safari"}, follow_redirects=False)
-    assert page.status_code == 200 and "Riya vouched for" in page.text and "Did you make it to V&amp;O Salon?" in page.text
+    assert page.status_code == 200 and "Riya vouched for" in page.text and "I’ll try it" in page.text and "Save for later" in page.text and "Not for me" not in page.text
     assert 'og:title" content="Riya vouched for V&amp;O Salon' in page.text
-    assert "Alexandra opened your rec" in c.get(path + "/log").text
+    assert "Alexandra opened it" in c.get(path + "/log").text
     assert not env.sent
 
+    assert "Did you make it?" in c.get(f"/r/{rec['id']}?went=1").text  # the link in Riya's nudge
     done = c.post(f"/r/{rec['id']}/went", data={"a": "loved"})
-    assert "Love that. I’ll let Riya know." in done.text
+    assert "Riya will love that." in done.text
     log = c.get(path + "/log").text
-    assert "Good call." in log and "Alexandra went to V&amp;O Salon and loved it." in log
+    assert "Alexandra went to V&amp;O Salon and loved it." in log and "Good call." in log
     assert "Riya" in c.get(f"/me/{token}").text  # the Vouched page works for app users too
 
 
 def test_app_asks_when_something_is_missing(env):
     c = env.client
-    path = c.post("/app/start", data={"name": "Riya"}, follow_redirects=False).headers["location"]
+    path = signup(env, "Riya")
     c.post(path + "/say", data={"text": "hello"})
     assert "Tell me a place and who it" in c.get(path + "/log").text
     assert not env.db.q("SELECT * FROM recs")
@@ -314,9 +328,25 @@ def test_app_asks_when_something_is_missing(env):
     assert c.get("/app/u/nope").status_code == 404
 
 
+def test_voice_note_that_fails_says_so(env, monkeypatch):
+    def broken(audio, content_type):
+        raise RuntimeError("no credit")
+    monkeypatch.setattr(sys.modules["app.services"], "transcribe", broken)
+    path = signup(env, "Riya")
+    assert env.client.post(path + "/say", files={"audio": ("note", b"x" * 2000, "audio/mp4")}).status_code == 200
+    assert "That one got away from me." in env.client.get(path + "/log").text
+
+
+def test_photos_are_remembered_by_the_browser(env, monkeypatch):
+    monkeypatch.setattr(sys.modules["app.services"], "photo_url", lambda name, width=800: "https://photos.test/1.jpg")
+    c, _, rec_id = app_user_with_rec(env)
+    r = c.get(f"/photo/{rec_id}", follow_redirects=False)
+    assert r.headers["location"] == "https://photos.test/1.jpg" and "max-age=3600" in r.headers["cache-control"]
+
+
 def test_app_sender_opening_own_link_is_not_an_open(env):
     c = env.client
-    path = c.post("/app/start", data={"name": "Riya"}, follow_redirects=False).headers["location"]
+    path = signup(env, "Riya")
     token = path.rsplit("/", 1)[1]
     c.post(path + "/say", data={"text": "Vouch V&O on Newbury to Alexandra Zaoui."})
     rec = env.db.q1("SELECT * FROM recs")
@@ -327,7 +357,7 @@ def test_app_sender_opening_own_link_is_not_an_open(env):
     r = env.db.rec(rec["id"])
     assert not r["opened_at"] and not r["answer"]
     # Simone, also on Vouch, opens it: counted, and it lands in her Received list
-    simone = c.post("/app/start", data={"name": "Simone"}, follow_redirects=False).headers["location"].rsplit("/", 1)[1]
+    simone = signup(env, "Simone").rsplit("/", 1)[1]
     c.get(f"/r/{rec['id']}", headers={"user-agent": "iPhone Safari"}, cookies={"vouch": simone})
     assert env.db.rec(rec["id"])["opened_at"]
     assert "V&amp;O Salon" in c.get(f"/app/u/{simone}/recs/received").text
@@ -339,41 +369,22 @@ def test_app_sender_opening_own_link_is_not_an_open(env):
 
 def test_app_vouched_page_filters_by_friend(env):
     c = env.client
-    path = c.post("/app/start", data={"name": "Riya"}, follow_redirects=False).headers["location"]
+    path = signup(env, "Riya")
     c.post(path + "/say", data={"text": "Vouch V&O on Newbury to Alexandra Zaoui."})
     c.post(path + "/say", data={"text": "Send Neptune Oyster to Sam."})
+    c.post(path + "/say", data={"text": "Vouch V&O to me"})
     for r in env.db.q("SELECT id FROM recs"):
         c.post(f"{path}/shared/{r['id']}")
     page = c.get(path + "/recs").text
     assert "Alexandra" in page and "Sam" in page and "Neptune Oyster" in page
     only_sam = c.get(path + "/recs?from=Sam").text
     assert "Neptune Oyster" in only_sam and "V&amp;O Salon" not in only_sam
-    assert "font:16px" in c.get(path).text  # 16px text box: iPhones don't zoom in when you tap it
-
-
-def test_app_friend_gives_name_once_then_known(env):
-    c = env.client
-    path = c.post("/app/start", data={"name": "Riya"}, follow_redirects=False).headers["location"]
-    c.post(path + "/say", data={"text": "Vouch V&O on Newbury to Alexandra Zaoui."})
-    rec = env.db.q1("SELECT * FROM recs")
-    c.post(f"{path}/shared/{rec['id']}")
-    c.cookies.clear()  # Simone's phone
-    page = c.get(f"/r/{rec['id']}", headers={"user-agent": "iPhone Safari"}).text
-    assert "Your first name" in page
-    r = c.post(f"/r/{rec['id']}/went", data={"a": "loved", "name": "Simone"})
-    assert "Love that." in r.text and "vouch=" in r.headers.get("set-cookie", "")
-    simone = env.db.user(env.db.rec(rec["id"])["recipient"])
-    assert simone["name"] == "Simone" and env.db.rec(rec["id"])["answer"] == "loved"
-    log = c.get(path + "/log").text
-    assert "Simone went to V&amp;O Salon and loved it." in log
-    # next time, Simone's phone is recognised: no name box
-    c.cookies.set("vouch", simone["token"])
-    assert "Your first name" not in c.get(f"/r/{rec['id']}", headers={"user-agent": "iPhone Safari"}).text
+    assert "font:400 17px" in c.get(path).text  # 17px text box: iPhones don't zoom in when you tap it
 
 
 def app_user_with_rec(env, shared=True):
     c = env.client
-    path = c.post("/app/start", data={"name": "Riya"}, follow_redirects=False).headers["location"]
+    path = signup(env, "Riya")
     c.post(path + "/say", data={"text": "Vouch V&O on Newbury to Alexandra Zaoui."})
     rec_id = env.db.q1("SELECT id FROM recs")["id"]
     if shared:
@@ -401,6 +412,7 @@ def test_old_database_gets_share_tokens(env):
     env.db.init()
     first = env.db.user("app:old")["share_token"]
     env.db.init()
+    assert "email" in env.db.user("app:old").keys()
     assert first and first != "private" and env.db.user("app:old")["share_token"] == first
 
 
@@ -410,21 +422,183 @@ def test_unsent_card_is_not_counted(env):
     assert "0 recs sent" in c.get("/admin?key=secret").text
     assert "V&amp;O" not in c.get(path + "/recs").text and "V&amp;O" not in c.get(f"/l/{public}").text
     c.get(f"/r/{rec_id}", headers={"user-agent": "iPhone Safari"})  # the friend has it, so it was sent
-    assert "1 recs sent" in c.get("/admin?key=secret").text and "Sent to Alexandra Zaoui" in c.get(path + "/log").text
+    assert "1 recs sent" in c.get("/admin?key=secret").text and "Alexandra opened it" in c.get(path + "/log").text
 
 
-def test_ask_button_returns_after_not_yet(env):
+def tap(c, rec_id, a):
+    return c.post(f"/r/{rec_id}/went", data={"a": a}).text
+
+
+def days_pass(env, days):
+    """Moves everything that has happened so far into the past."""
+    from datetime import datetime, timedelta
+    for table, cols in {"recs": ("created_at", "opened_at", "plan_at", "answered_at"), "events": ("created_at",)}.items():
+        for row in env.db.q(f"SELECT * FROM {table}"):
+            for col in cols:
+                if row[col]:
+                    env.db.x(f"UPDATE {table} SET {col}=? WHERE id=?", ((datetime.fromisoformat(row[col]) - timedelta(days=days)).isoformat(), row["id"]))
+
+
+ASK = "Has Alexandra been to V&amp;O Salon?"
+
+
+def test_friend_sets_the_timing_and_the_sender_asks_then(env):
     c, path, rec_id = app_user_with_rec(env)
     c.get(f"/r/{rec_id}", headers={"user-agent": "iPhone Safari"})
-    c.post(f"/r/{rec_id}/went", data={"a": "not_yet"})
-    env.db.x("UPDATE recs SET created_at='2026-01-01T00:00:00+00:00'")
+    assert "Enjoy it." in tap(c, rec_id, "month")
+    assert "Alexandra says this month" in c.get(path + "/log").text
+    days_pass(env, 8)
+    assert ASK not in c.get(path + "/log").text  # they said a month
+    days_pass(env, 23)
+    assert ASK in c.get(path + "/log").text
+    c.post(f"{path}/shared/{rec_id}", data={"nudge": "1"})
+    assert ASK not in c.get(path + "/log").text  # asked: leave them be
+    assert "No rush. When, do you think?" in tap(c, rec_id, "not_yet")
+    tap(c, rec_id, "week")
+    days_pass(env, 8)
+    assert ASK in c.get(path + "/log").text
+    c.post(f"{path}/shared/{rec_id}", data={"nudge": "1"})
+    days_pass(env, 90)
+    assert ASK not in c.get(path + "/log").text  # twice at most
+
+
+def test_the_chat_keeps_what_was_said_and_sent(env):
+    c, path, rec_id = app_user_with_rec(env, shared=False)
     log = c.get(path + "/log").text
-    assert "hasn’t been yet" in log and "if they went" not in log  # they only just answered
-    env.db.x("UPDATE recs SET answered_at='2026-01-04T00:00:00+00:00'")
-    assert "Ask Alexandra if they went" in c.get(path + "/log").text
-    c.post(f"/r/{rec_id}/went", data={"a": "loved"})
+    assert '<div class="me">Vouch V&amp;O on Newbury' in log and "Send to Alexandra" in log and "Edit" in log
+    c.post(f"{path}/shared/{rec_id}")
     log = c.get(path + "/log").text
-    assert "Good call." in log and "if they went" not in log
+    assert "Sent to Alexandra" in log and "Send to" not in log
+    assert "When, do you think?" in tap(c, rec_id, "yes")
+    assert "Alexandra wants to try it" in c.get(path + "/log").text
+    page = tap(c, rec_id, "week")
+    assert "Enjoy it." in page and "Open in Google Maps" in page
+
+
+def test_ask_vouch_answers_only_from_friends(env):
+    c, _, rec_id = app_user_with_rec(env)
+    sam = signup(env, "Sam")
+    ask = lambda path, text: c.post(path + "/say", data={"text": text}) and c.get(path + "/log").text
+    assert "None of your friends have sent you one yet." in ask(sam, "Good hair in Back Bay?")
+    c.get(f"/r/{rec_id}", headers={"user-agent": "iPhone Safari"})  # Riya's link, opened on Sam's phone
+    log = ask(sam, "Good hair in Back Bay?")
+    assert ">Riya</span> vouched for" in log and "V&amp;O Salon" in log and f'href="/r/{rec_id}"' in log
+    cards = log.count('class="card"')
+    assert ask(sam, "Good hair in Nolita?").count('class="card"') == cards  # wrong neighborhood
+    other = signup(env, "Mallory")
+    assert "V&amp;O Salon" not in ask(other, "Good hair in Back Bay?")  # not sent to them
+    assert not env.sent
+
+
+def test_vouch_asks_a_friend_who_uses_the_app_directly(env):
+    c, _, rec_id = app_user_with_rec(env)
+    sam = signup(env, "Sam")
+    c.get(f"/r/{rec_id}", headers={"user-agent": "iPhone Safari"})
+    page = tap(c, rec_id, "week")
+    assert f'href="{sam}"' in page  # a way back to their own chat
+    assert "Did you make it" not in c.get(sam + "/log").text
+    days_pass(env, 8)
+    assert "Did you make it to V&amp;O Salon?" in c.get(sam + "/log").text
+    tap(c, rec_id, "loved")
+    assert "Did you make it" not in c.get(sam + "/log").text
+
+
+def test_recs_page_filters(env):
+    c, path, rec_id = app_user_with_rec(env)
+    c.post(path + "/say", data={"text": "Send Neptune Oyster to Sam."})
+    other = env.db.q1("SELECT id FROM recs WHERE recipient_name='Sam'")["id"]
+    c.post(f"{path}/shared/{other}")
+    env.db.x("UPDATE recs SET area='North End', category='Seafood restaurant' WHERE id=?", (other,))
+    names = lambda q: [n for n in ("V&amp;O Salon", "Neptune Oyster") if f'class="name">{n}' in c.get(f"{path}/recs{q}").text]
+    assert len(names("")) == 2
+    assert names("?city=Boston&area=North+End") == ["Neptune Oyster"] and names("?cat=Hair") == ["V&amp;O Salon"]
+    assert len(names("?city=Boston&area=Nolita")) == 2  # a neighborhood that isn't in this city is ignored
+    page = c.get(path + "/recs").text
+    for label in ("City", "Neighborhood", "Type", "Sent to"):
+        assert f"<label>{label}<select" in page
+
+
+def test_no_answer_means_a_guess_from_the_kind_of_place(env):
+    c, path, rec_id = app_user_with_rec(env)
+    c.get(f"/r/{rec_id}", headers={"user-agent": "iPhone Safari"})
+    days_pass(env, 8)
+    assert ASK not in c.get(path + "/log").text  # a hair salon: a month
+    env.db.x("UPDATE recs SET category='Seafood restaurant'")
+    assert ASK in c.get(path + "/log").text  # a restaurant: a week
+
+
+def test_friend_coming_back_later_is_asked_if_they_went(env):
+    c, _, rec_id = app_user_with_rec(env)
+    ua = {"user-agent": "iPhone Safari"}
+    assert "I’ll try it" in c.get(f"/r/{rec_id}", headers=ua).text
+    assert "I’ll try it" in c.get(f"/r/{rec_id}", headers=ua).text  # a minute later: same question
+    days_pass(env, 20)
+    assert "Did you make it?" in c.get(f"/r/{rec_id}", headers=ua).text
+
+
+def test_save_for_later_takes_one_tap(env):
+    c, path, rec_id = app_user_with_rec(env)
+    c.get(f"/r/{rec_id}", headers={"user-agent": "iPhone Safari"})
+    r = c.post(f"/r/{rec_id}/went", data={"a": "someday"})
+    assert "I’ve got it." in r.text and "email" not in r.text  # no email service set up: never asked
+    token = r.headers["set-cookie"].split("vouch=")[1].split(";")[0]  # their phone remembers them, with no sign-up
+    assert "V&amp;O Salon" in c.get(f"/app/u/{token}/recs/received").text
+    assert "Alexandra saved it for later" in c.get(path + "/log").text
+    days_pass(env, 60)
+    assert ASK not in c.get(path + "/log").text  # saved for later means no chasing
+
+
+def test_fine_stays_private(env):
+    c, path, rec_id = app_user_with_rec(env)
+    c.get(f"/r/{rec_id}", headers={"user-agent": "iPhone Safari"})
+    assert "Vouch for a place" in tap(c, rec_id, "fine")
+    log = c.get(path + "/log").text
+    assert "Alexandra went to V&amp;O Salon." in log and "fine" not in log and "loved" not in log
+    tap(c, rec_id, "loved")  # a rating is final
+    assert env.db.rec(rec_id)["answer"] == "fine"
+
+
+def test_emails(env, monkeypatch):
+    out = []
+    services = sys.modules["app.services"]
+    webapp = sys.modules["app.webapp"]
+    monkeypatch.setattr(services, "email_on", lambda: True)
+    monkeypatch.setattr(services, "send_email", lambda to, subject, text: out.append((to, subject, text)) or True)
+    c, path, rec_id = app_user_with_rec(env)
+    assert "Want me to write when Alexandra goes?" in c.get(path + "/log").text
+    c.post(path + "/email", data={"email": "not an email"})
+    assert not out
+    c.post(path + "/email", data={"email": "Riya@Example.com"})
+    assert out[-1][:2] == ("riya@example.com", "Your Vouch link") and path in out[-1][2]
+    assert "Want me to write" not in c.get(path + "/log").text
+    c.cookies.clear()
+    c.get(f"/r/{rec_id}", headers={"user-agent": "iPhone Safari"})
+    token = c.post(f"/r/{rec_id}/went", data={"a": "someday"}).headers["set-cookie"].split("vouch=")[1].split(";")[0]
+    c.cookies.set("vouch", token)
+    c.post(f"/r/{rec_id}/save", data={"email": "alex@example.com"})
+    assert webapp.send_due_emails("https://vouch.test") == 0
+    days_pass(env, 31)
+    assert webapp.send_due_emails("https://vouch.test") == 1 and webapp.send_due_emails("https://vouch.test") == 0
+    assert out[-1][:2] == ("alex@example.com", "Still want to try V&O Salon?")
+    tap(c, rec_id, "loved")
+    assert out[-1][:2] == ("riya@example.com", "Alexandra went to V&O Salon")
+    n = len(out)
+    c.post("/app/lost", data={"email": "nobody@example.com"})
+    assert len(out) == n
+    c.post("/app/lost", data={"email": "riya@example.com"})
+    assert path in out[-1][2]
+    c.get(path + "/email-off")
+    assert env.db.user_by_token(path.rsplit("/", 1)[1])["email"]  # only the button turns it off
+    c.post(path + "/email-off")
+    assert not env.db.user_by_token(path.rsplit("/", 1)[1])["email"]
+
+
+def test_home_screen_hint_waits_for_the_second_rec(env):
+    c, path, _ = app_user_with_rec(env)
+    assert "if(false&&!standalone" in c.get(path).text
+    c.post(path + "/say", data={"text": "Send Neptune Oyster to Sam."})
+    c.post(f"{path}/shared/" + env.db.q1("SELECT id FROM recs WHERE recipient_name='Sam'")["id"])
+    assert "if(true&&!standalone" in c.get(path).text
 
 
 def test_edit_and_delete_a_rec(env):
@@ -436,12 +610,12 @@ def test_edit_and_delete_a_rec(env):
     assert (r["business"], r["place_id"], r["recipient_name"]) == ("Neptune Oyster", "place-Neptune Oyster", "Sam")
     assert "Send to Sam" in c.get(path + "/log").text  # a new person: it's a card to send again
     assert "Get the &lt;lobster&gt; roll." in c.get(f"/r/{rec_id}").text
-    other = c.post("/app/start", data={"name": "Mallory"}, follow_redirects=False).headers["location"]
+    other = signup(env, "Mallory")
     assert c.get(f"{other}/rec/{rec_id}").status_code == 404 and c.post(f"{other}/rec/{rec_id}/delete").status_code == 404
     c.post(url + "/delete")
     assert not env.db.rec(rec_id)
     gone = c.get(f"/r/{rec_id}")
-    assert gone.status_code == 404 and "This rec isn’t here anymore." in gone.text
+    assert gone.status_code == 404 and "This one’s gone." in gone.text
 
 
 def test_a_verified_rec_cannot_be_changed(env):
@@ -453,9 +627,8 @@ def test_a_verified_rec_cannot_be_changed(env):
 
 def test_consent_line_and_privacy_page(env):
     c, path, rec_id = app_user_with_rec(env)
-    assert "you agree to" in c.get("/app").text and "you agree to" in c.get(f"/r/{rec_id}").text
-    assert env.db.q1("SELECT agreed_at FROM users")["agreed_at"]
-    assert "What Vouch keeps" in c.get("/privacy").text
+    assert "you accept the" in c.get(f"/r/{rec_id}").text
+    assert "What I keep" in c.get("/privacy").text
 
 
 def test_admin_makes_a_new_private_link(env):
@@ -464,7 +637,7 @@ def test_admin_makes_a_new_private_link(env):
     assert c.post("/admin/new-link?key=wrong", data={"phone": phone}).status_code == 403
     new = c.post("/admin/new-link?key=secret", data={"phone": phone}).text.split("https://vouch.test")[1]
     assert c.get(path).status_code == 404
-    assert "Sent to Alexandra Zaoui" in c.get(new + "/log").text  # same person, same recs
+    assert "Sent to Alexandra" in c.get(new + "/log").text  # same person, same recs
 
 
 def test_backups(env):
