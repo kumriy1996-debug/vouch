@@ -119,7 +119,14 @@ def handle(u, text, readings=(), message=None):
     asked = open_question(phone)
     db.clear_pending(phone)
     earlier = ""
-    if asked and "options" in asked:  # "Which Potenza?"
+    if asked and "forward" in asked:  # "Who's Potenza for?"
+        name = a_name(text)
+        if name:
+            if readings:
+                show_words(message, text)
+            return add_rec(phone, asked["forward"], name, asked["note"])
+        earlier = f"They said: {asked['said']}\nVouch asked: {asked['question']}"
+    elif asked and "options" in asked:  # "Which Potenza?"
         pick = named(asked["options"], text)
         if pick:
             if readings:
@@ -157,8 +164,10 @@ def handle(u, text, readings=(), message=None):
     if to.lower() in ("me", "myself"):
         to = u["name"] or "you"
     business = intent["business_name"].strip()
+    if asked and "forward" in asked and services.same_place(business, asked["business"]):
+        return add_rec(phone, asked["forward"], to, asked["note"])
     rec = asked.get("rec") if asked and services.same_place(asked["business"], business) else None  # still fixing that card
-    said = asked["said"] if rec or (earlier and asked) else (intent.get("said") or text)
+    said = asked["said"] if rec or (earlier and asked and "options" in asked) else (intent.get("said") or text)
     choose_place(phone, business, intent.get("location_hint", ""), {"to": to, "note": intent.get("note", ""), "rec": rec, "said": said},
                  spoken=bool(readings), unsure=bool(readings and intent.get("unsure")))
 
@@ -221,16 +230,18 @@ def named(options, text):
     return hits[0] if len(hits) == 1 else None
 
 
-def pick(u, place_id):
-    """They tapped one of the places under "Which …?", or "Somewhere else"."""
+def pick(u, choice):
+    """They tapped one of the places under "Which …?", or "Somewhere else", or a friend's name when forwarding."""
     asked = open_question(u["phone"])
+    if asked and choice in asked.get("names", ()):
+        return handle(u, choice)
     if not asked or not asked.get("options"):
         return
-    if place_id == "else":
+    if choice == "else":
         db.log_message(u["phone"], "in", ELSEWHERE)
         db.log_message(u["phone"], "out", "Where is it?")
         return db.set_pending(u["phone"], "app_guess", json.dumps({**asked, "options": [], "question": f"Where is {asked['business']}?"}))
-    place = next((p for p in asked["options"] if p["place_id"] == place_id), None)
+    place = next((p for p in asked["options"] if p["place_id"] == choice), None)
     if place:
         db.log_message(u["phone"], "in", f"{place['name']}, {spot(place, asked['options'])}")
         db.clear_pending(u["phone"])
@@ -246,6 +257,26 @@ def add_rec(phone, place, to, note):
                business=place["name"], category=place["category"], city=place["city"], area=place["area"],
                address=place["address"], maps_url=place["maps_url"], place_id=place["place_id"],
                photo_name=place["photo_name"], note=note, checkin_due="")
+
+
+def forward(u, rec_id):
+    """Passing a rec on makes a new one for that friend, with its own link, so you hear back from the right person."""
+    r, phone = db.rec(rec_id), u["phone"]
+    if not r or phone not in (r["sender"], r["recipient"]):
+        return
+    place = {"name": r["business"], **{k: r[k] or "" for k in ("category", "city", "area", "address", "maps_url", "place_id", "photo_name")}}
+    skip = friend_name(r) if r["sender"] == phone else (db.user(r["sender"]) or {"name": ""})["name"]
+    others = [n for n in friends_of(phone) if n != skip]
+    question = f"Who’s {r['business']} for?"
+    db.set_pending(phone, "app_guess", json.dumps({"forward": place, "business": r["business"], "question": question, "names": others[:3], "said": f"Vouch {r['business']}",
+                                                   "note": (r["note"] or "") if r["sender"] == phone else ""}))  # a friend's words stay theirs
+    db.log_message(phone, "out", question)
+
+
+def a_name(text):
+    """The friend's name, if that's all they said."""
+    name = re.sub(r"^(it[’']?s )?(to|for) ", "", text.strip(" .,“”\""), flags=re.I).strip()
+    return name if name and len(name.split()) <= 3 and not re.search(r"[?!,.\d]|\b(vouch|send|no|nobody|never|cancel|nevermind)\b", name, re.I) else ""
 
 
 def set_place(rec_id, p):
@@ -473,6 +504,10 @@ h2{margin:0;font-size:22px;font-weight:var(--title);letter-spacing:-.02em;line-h
 .pill{align-self:center;max-width:100%;padding:6px 12px;font-size:12px;color:var(--grey);text-align:center}.pill b{color:var(--grey);font-weight:600}
 .good .in{padding:16px 16px 14px}.good h2{margin-top:14px}.good p{margin-top:4px;color:var(--soft)}
 .good .n{display:flex;align-items:center;justify-content:space-between;border-top:1px solid var(--line);margin:0 16px;padding:12px 0 14px;font-size:12px;line-height:1.5;color:var(--grey)}.good .n b{font-size:24px;font-weight:var(--title);color:var(--ink)}
+.me,.vo,.card,.sent,.good,.pill{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;transition:transform .15s}.held{transform:scale(.97)}
+.card input{-webkit-user-select:text;user-select:text}
+.menu{position:fixed;z-index:5;width:190px;background:var(--menu);border-radius:14px;overflow:hidden;box-shadow:0 8px 30px rgba(0,0,0,.18)}
+.menu button{width:100%;height:46px;padding:0 16px;display:flex;align-items:center;justify-content:space-between;border:none;background:none;color:var(--ink);font-size:16px}.menu button+button{box-shadow:inset 0 1px var(--fill)}
 .replies{align-self:flex-start;width:78%;max-width:320px;display:flex;flex-direction:column;gap:6px}
 .reply{width:100%;min-height:46px;padding:8px 16px;background:var(--card);border:none;border-radius:23px;font-weight:600}
 .reply small{display:block;margin-top:1px;font-size:13px;font-weight:400;color:var(--grey)}
@@ -502,6 +537,8 @@ h2{margin:0;font-size:22px;font-weight:var(--title);letter-spacing:-.02em;line-h
 
 CHECK = pages.CHECK
 CROSS = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m3 3 10 10M13 3 3 13"/></svg>'
+COPY = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5.5 15H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v.5"/></svg>'
+FORWARD = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 5 6 6-6 6M20 11h-9a7 7 0 0 0-7 7v1"/></svg>'
 MIC = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>'
 SEND = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/></svg>'
 PIN = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>'
@@ -594,14 +631,21 @@ def details(r):
     return " · ".join(x for x in (r["category"], where) if x)
 
 
-def card(r, who="", action=""):
+def hold(r, mine=True):
+    """What press and hold on a rec needs: its id, to forward it, and the words Copy takes. Copy gives the
+    place's own Google Maps link, since the rec's link belongs to one friend."""
+    words = "\n".join(x for x in (", ".join(x for x in (r["business"], r["area"], r["city"]) if x), r["note"] if mine else "", r["maps_url"]) if x)
+    return f' data-rec="{e(r["id"])}" data-copy="{e(words)}"'
+
+
+def card(r, who="", action="", held=""):
     """A rec in the chat: the photo, who vouched, the place, their words, and at most one main button."""
     photo = f'<img src="/photo/{e(r["id"])}" alt="">' if r["photo_name"] else ""
     by = f'<div class="by"><i>{e(who[:1].upper())}</i><span>{e(who)} vouched for</span></div>' if who else ""
     det = f'<div class="det">{e(details(r))}</div>' if details(r) else ""
     note = f'<div class="quote">“{e(r["note"])}”</div>' if r["note"] else ""
     act = f'<div class="act">{action}</div>' if action else ""
-    return f'<div class="card">{photo}<div class="in">{by}<h2>{e(r["business"])}</h2>{det}{note}{act}</div></div>'
+    return f'<div class="card"{held}>{photo}<div class="in">{by}<h2>{e(r["business"])}</h2>{det}{note}{act}</div></div>'
 
 
 def maps_button(r, cls="btn"):
@@ -623,9 +667,9 @@ def draft(r, u, link, newest):
     to = first(friend_name(r))
     send = share_button(f"Send to {to}", {"url": link, "text": f"“{r['note']}”" if r["note"] else "", "id": r["id"]}, "btn" if newest else "btn soft")
     if u["name"]:
-        return card(r, first(u["name"]), send + f'<a class="quiet" href="/app/u/{e(u["token"])}/rec/{e(r["id"])}">Edit</a>')
+        return card(r, first(u["name"]), send + f'<a class="quiet" href="/app/u/{e(u["token"])}/rec/{e(r["id"])}">Edit</a>', hold(r))
     name = '<input class="line name" placeholder="Who’s it from?" aria-label="Your first name" autocomplete="given-name" maxlength="40">'
-    return card(r, "", name + send + f'<div class="agree">{AGREE}</div>')
+    return card(r, "", name + send + f'<div class="agree">{AGREE}</div>', hold(r))
 
 
 def sent_card(r, u):
@@ -633,7 +677,7 @@ def sent_card(r, u):
     fix = "" if r["answer"] in db.WENT else f'<a class="quiet" href="/app/u/{e(u["token"])}/rec/{e(r["id"])}">Edit</a>'
     photo = f'<img src="/photo/{e(r["id"])}" alt="">' if r["photo_name"] else ""
     note = r["note"] or details(r)
-    return f'<div class="sent"><div class="t"><span class="seal s">{CHECK}</span><span>Sent to {e(friend_name(r))}</span>{fix}</div>' \
+    return f'<div class="sent"{hold(r)}><div class="t"><span class="seal s">{CHECK}</span><span>Sent to {e(friend_name(r))}</span>{fix}</div>' \
            f'<div class="mini">{photo}<div><b>{e(r["business"])}</b>{f"<span>{e(note)}</span>" if note else ""}</div></div></div>'
 
 
@@ -664,7 +708,7 @@ def timeline(u, base_url):
                 sender = db.user(r["sender"])
                 who = "You" if mine else first(sender["name"] if sender else "") or "A friend"
                 open_it = maps_button(r, "btn soft") if mine else f'<a class="btn soft" href="/r/{e(r["id"])}">Open</a>'
-                items.append((m["created_at"], 0, m["id"], card(r, who, open_it)))
+                items.append((m["created_at"], 0, m["id"], card(r, who, open_it, hold(r, mine))))
         else:
             items.append((m["created_at"], 0, m["id"], f'<div class="{"me" if m["direction"] == "in" else "vo"}">{e(m["text"])}</div>'))
     recs = db.q("SELECT * FROM recs WHERE sender=? ORDER BY created_at, rowid", (phone,))
@@ -702,12 +746,42 @@ def timeline(u, base_url):
     if asked and asked.get("options"):
         out.append(replies(f"/app/u/{u['token']}/guess", {
             **{e(p["place_id"]): f"{e(p['name'])}<small>{e(spot(p, asked['options']))}</small>" for p in asked["options"]}, "else": ELSEWHERE}))
+    elif asked and asked.get("names"):
+        out.append(replies(f"/app/u/{u['token']}/guess", {e(n): e(n) for n in asked["names"]}))
     elif asked and "place" in asked:
         out.append(replies(f"/app/u/{u['token']}/guess", {"yes": "Yes", "no": "No"}))
     if len(recs) == 1 and not unsent and services.email_on() and not u["email"]:
         out.append(f'<div class="vo">Want me to write when {e(first(friend_name(recs[0])))} goes?</div><form class="mail" method="post" action="/app/u/{e(u["token"])}/email">'
                    '<input class="line" type="email" name="email" placeholder="Your email" aria-label="Your email" autocomplete="email" required><button>Yes</button></form>')
     return "".join(out) or hello()
+
+
+# Press and hold (or right-click) anything said in the chat: Copy, or Forward. Nothing shows until you do.
+MENU = f'<div class="menu" id="menu" role="menu" hidden><button type="button" role="menuitem" id="copy"><span>Copy</span>{COPY}</button><button type="button" role="menuitem" id="fwd"><span>Forward</span>{FORWARD}</button></div>'
+
+MENU_JS = """
+var menu=document.getElementById('menu'),held=null,opened=0,press,px,py;
+function words(el){return el.dataset.copy||(el.querySelector('p')||el).textContent.trim().replace(/^“([^”]*)”$/,'$1');}
+function letGo(){clearTimeout(press);if(held)held.classList.remove('held');held=null;menu.hidden=true;menu.querySelector('span').textContent='Copy';}
+function lift(el){letGo();held=el;opened=Date.now();el.classList.add('held');menu.hidden=false;
+ var r=el.getBoundingClientRect(),h=menu.offsetHeight,w=menu.offsetWidth,end=innerHeight-h-12,foot=document.querySelector('.foot').getBoundingClientRect().top-h-8;
+ var top=r.bottom+8<=foot?r.bottom+8:r.top-h-8;if(top<12)top=Math.min(foot,end);
+ menu.style.top=Math.max(12,top)+'px';menu.style.left=(el.classList.contains('me')?r.right-w:r.left)+'px';}
+function target(ev){var t=ev.target;return t.closest('button,input,a')?null:t.closest('.log .me,.log .vo:not(.typing),.log .card,.log .sent,.log .good,.log .pill');}
+log.addEventListener('pointerdown',function(ev){clearTimeout(press);var el=target(ev);if(!el||ev.button)return;px=ev.clientX;py=ev.clientY;press=setTimeout(function(){lift(el)},450);});
+log.addEventListener('pointermove',function(ev){if(Math.abs(ev.clientX-px)+Math.abs(ev.clientY-py)>10)clearTimeout(press);});
+['pointerup','pointercancel'].forEach(function(n){log.addEventListener(n,function(){clearTimeout(press)})});
+log.addEventListener('scroll',function(){clearTimeout(press);if(held)letGo();});
+log.addEventListener('contextmenu',function(ev){var el=target(ev);if(!el)return;ev.preventDefault();if(held!==el)lift(el);});
+document.addEventListener('pointerdown',function(ev){if(held&&!menu.contains(ev.target)&&Date.now()-opened>50)letGo();},true);
+document.addEventListener('keydown',function(ev){if(ev.key==='Escape')letGo();});
+function copy(t){var done=function(){menu.querySelector('span').textContent='Copied';setTimeout(letGo,700);};
+ if(navigator.clipboard)return navigator.clipboard.writeText(t).then(done,letGo);letGo();}
+document.getElementById('copy').onclick=function(){if(held)copy(words(held));};
+document.getElementById('fwd').onclick=function(){if(!held)return;var id=held.dataset.rec,t=words(held);
+ if(id){letGo();var d=new FormData();d.append('rec',id);fetch('/app/u/'+T+'/forward',{method:'POST',body:d}).then(function(){refresh(true).then(down);});return;}
+ if(navigator.share){letGo();navigator.share({text:t}).catch(function(){});}else copy(t);};
+"""
 
 
 # While you talk, this takes the text box's place: X to drop it, the wave shows it hears you, the arrow sends it.
@@ -768,11 +842,11 @@ def chat_page(u, base_url):
 <button type="submit" class="mic send" id="send" aria-label="Send"{' hidden' if voice else ''}>{SEND}</button>
 {f'<button type="button" class="mic" id="mic" aria-label="Voice note">{MIC}</button>' if voice else ''}</form>
 {RECORDER if voice else ""}<div class="hint small" id="say" role="status" hidden></div><div class="hint small" id="hint" hidden>Keep me close: Share, then Add to Home Screen.</div></div>
-</div>
+{MENU}</div>
 <script>{FIT}
 var T={json.dumps(token)}, busy=false;
 function typing(){{return [].some.call(log.querySelectorAll('input'),function(i){{return i.value||i===document.activeElement;}});}}
-function refresh(now){{if(busy||(now!==true&&typing()))return;fetch('/app/u/'+T+'/log').then(function(r){{return r.text()}}).then(function(h){{
+function refresh(now){{if(busy||(now!==true&&(typing()||held)))return Promise.resolve();return fetch('/app/u/'+T+'/log').then(function(r){{return r.text()}}).then(function(h){{
  if(h!==log.dataset.h){{var b=log.scrollHeight-log.scrollTop-log.clientHeight<80;log.innerHTML=h;log.dataset.h=h;times();if(b)down();}}}});}}
 function bubble(cls,text){{var d=document.createElement('div');d.className=cls;d.textContent=text;log.appendChild(d);down();return d;}}
 function post(body,dots){{busy=true;dots=dots||bubble('vo typing','•••');
@@ -787,7 +861,7 @@ function share(s,btn){{
   fetch('/app/u/'+T+'/shared/'+s.id,{{method:'POST',body:d}}).then(function(){{refresh(true);}});}};
  if(navigator.share){{navigator.share({{text:s.text,url:s.url}}).then(done).catch(function(){{}});return;}}
  (navigator.clipboard?navigator.clipboard.writeText((s.text?s.text+' ':'')+s.url):Promise.resolve()).then(function(){{btn.textContent='Link copied';done();}});}}
-{RECORDER_JS}var standalone=window.navigator.standalone||matchMedia('(display-mode: standalone)').matches;
+{RECORDER_JS}{MENU_JS}var standalone=window.navigator.standalone||matchMedia('(display-mode: standalone)').matches;
 if({json.dumps(regular)}&&!standalone&&/iPhone|iPad/.test(navigator.userAgent))document.getElementById('hint').hidden=false;
 if('serviceWorker' in navigator)navigator.serviceWorker.register('/app/sw.js',{{scope:'/app/'}}).catch(function(){{}});
 log.dataset.h=log.innerHTML;down();setInterval(refresh,8000);

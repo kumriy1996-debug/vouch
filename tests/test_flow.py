@@ -5,6 +5,7 @@ Run:  pytest -q
 
 import importlib
 import os
+import re
 import sys
 import tempfile
 
@@ -444,6 +445,36 @@ def app_user_with_rec(env, shared=True):
         c.post(f"{path}/shared/{rec_id}")
     c.cookies.clear()  # from here on, the friend's phone
     return c, path, rec_id
+
+
+def test_forwarding_a_rec_makes_a_new_one_for_that_friend(env):
+    c, path, rec_id = app_user_with_rec(env)
+    first = env.db.rec(rec_id)
+    log = c.get(path + "/log").text
+    assert f'data-rec="{rec_id}"' in log and f"/r/{rec_id}" not in re.findall('data-copy="(.*?)"', log, re.S)[0]  # Copy never gives the friend's own link
+    c.post(path + "/forward", data={"rec": rec_id})
+    assert "Who’s V&amp;O Salon for?" in c.get(path + "/log").text
+    c.post(path + "/say", data={"text": "To Maya."})
+    new = env.db.q("SELECT * FROM recs ORDER BY rowid")[-1]
+    assert new["id"] != rec_id and new["recipient_name"] == "Maya" and not new["recipient"]
+    assert all(new[k] == first[k] for k in ("business", "address", "place_id", "photo_name", "note"))
+    assert "Send to Maya" in c.get(path + "/log").text and env.db.rec(rec_id)["recipient_name"] == first["recipient_name"]
+    c.post(f"{path}/shared/{new['id']}")
+    c.post(path + "/forward", data={"rec": rec_id})
+    c.post(path + "/guess", data={"a": "Maya"})  # friends they've sent recs to are one tap
+    assert env.db.q1("SELECT COUNT(*) n FROM recs WHERE recipient_name='Maya'")["n"] == 2
+
+
+def test_only_your_own_recs_can_be_forwarded_and_a_friends_words_stay_theirs(env):
+    c, path, rec_id = app_user_with_rec(env)
+    other = signup(env, "Sam")
+    c.post(other + "/forward", data={"rec": rec_id})
+    assert "for?" not in c.get(other + "/log").text
+    env.db.x("UPDATE recs SET recipient=(SELECT phone FROM users WHERE token=?) WHERE id=?", (other.rsplit("/", 1)[1], rec_id))
+    c.post(other + "/forward", data={"rec": rec_id})
+    c.post(other + "/say", data={"text": "Jo"})
+    new = env.db.q("SELECT * FROM recs ORDER BY rowid")[-1]
+    assert new["recipient_name"] == "Jo" and env.db.rec(rec_id)["note"] and new["note"] == ""
 
 
 def test_shared_list_does_not_give_away_the_private_link(env):

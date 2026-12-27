@@ -160,6 +160,8 @@ How Vouch runs in the pilot, on any phone, with no WhatsApp and no sign-up. **No
 - After Somewhere else: "Where is it?" Nothing with that name: "Where is Potenza?"
 - Another name, somewhere else than they said, or a voice note that's a real guess: "Did you mean Ganesh Emporium in Udaipur, for Simone?" [Yes] [No]. After No: "Tell me again, or type it."
 
+**Copy and forward.** Press and hold anything in the chat (right-click on a computer) for a small menu: Copy, Forward. Nothing shows until then. A message is copied or shared as its words. Copying a rec gives the place, your words and its Google Maps link, never the friend's own link. Forwarding a rec asks "Who’s V&O Salon for?", with up to three friends to tap, and makes a new card for them, so you hear back from the right person. A friend's words aren't passed on as yours.
+
 **Recs page.** Two tabs with counts, **Vouched** and **Received**, then the city, the friends' faces and the kinds of place (each only when there's a choice to make). The icon opens the filters: City, Neighborhood, Type, and Sent to (or From). **Share this list** shares what's showing.
 
 **When Vouch asks "Did you make it?"** The friend sets the timing. If they use Vouch, it asks them in their own chat. It can't text the others, so it gives the sender a ready-made text: "Has Alexandra been to V&O Salon?" **Ask Alexandra**.
