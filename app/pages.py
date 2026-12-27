@@ -113,25 +113,24 @@ CSS = """
 *{box-sizing:border-box}body{margin:0;background:#FFF;color:#111;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;-webkit-font-smoothing:antialiased}
 a{color:#111;text-decoration:none}
 .wrap{max-width:430px;margin:0 auto;min-height:100vh;display:flex;flex-direction:column;padding-bottom:110px}
-.top{display:flex;align-items:center;justify-content:space-between;padding:22px 20px 0}
+.top{display:flex;align-items:center;justify-content:space-between;padding:14px 24px 0}
 .brand{display:flex;align-items:center;gap:7px;font-size:16px;font-weight:700;letter-spacing:-.02em}
 .seal{width:22px;height:22px;border-radius:11px;background:#111;display:flex;align-items:center;justify-content:center}
 .me{display:flex;align-items:center;gap:8px;font-size:13px;color:#6E6E73}.me b{color:#111;font-weight:600}
-.av{width:32px;height:32px;border-radius:16px;background:#E8E4DE;font-size:13px;font-weight:600;display:flex;align-items:center;justify-content:center;color:#111}
-.seg{margin:20px 20px 0;padding:3px;background:#F2F2F4;border-radius:12px;display:grid;grid-template-columns:1fr 1fr}
+.seg{margin:20px 24px 0;padding:3px;background:#F2F2F4;border-radius:12px;display:grid;grid-template-columns:1fr 1fr}
 .seg a{height:34px;border-radius:9px;font-size:14px;font-weight:500;color:#6E6E73;display:flex;align-items:center;justify-content:center}
 .seg a.on{background:#FFF;box-shadow:0 1px 2px rgba(0,0,0,.08);font-weight:600;color:#111}
-.city{margin:22px 20px 0;display:inline-flex;align-items:center;gap:8px;font-size:34px;font-weight:700;letter-spacing:-.035em;line-height:1.1}
-.people{display:flex;gap:14px;padding:16px 20px 0;overflow:hidden}
+.city{margin:26px 24px 0;display:inline-flex;align-items:center;gap:8px;font-size:34px;font-weight:700;letter-spacing:-.035em;line-height:1.1}
+.people{display:flex;gap:14px;padding:16px 24px 0;overflow:hidden}
 .person{display:flex;flex-direction:column;align-items:center;gap:5px;width:52px;font-size:12px;font-weight:500;color:#6E6E73}
 .person span{width:44px;height:44px;border-radius:22px;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:600;color:#111}
 .person.on{color:#111;font-weight:600}.person.on span{box-shadow:0 0 0 2px #FFF,0 0 0 4px #111}
-.chips{display:flex;gap:6px;padding:14px 20px 0;flex-wrap:wrap}
+.chips{display:flex;gap:6px;padding:14px 24px 0;flex-wrap:wrap}
 .chip{height:34px;padding:0 12px;border-radius:17px;background:#F2F2F4;font-size:13px;font-weight:500;display:flex;align-items:center}
 .chip.on{background:#111;color:#FFF;font-weight:600}
 .chip.icon{width:34px;padding:0;justify-content:center}
-.list{padding:14px 20px 0}
-.row{display:flex;align-items:center;gap:12px;padding:9px 0;border-top:1px solid #EFEFF2}
+.list{padding:14px 24px 0}
+.row{display:flex;align-items:center;gap:12px;padding:11px 0;border-top:1px solid #EFEFF2}.row:first-child{border-top:none}
 .tile{width:46px;height:46px;border-radius:11px;background:#F2F2F4;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:600;color:#3A3A3C;object-fit:cover}
 .name{font-size:16px;font-weight:600;letter-spacing:-.01em}.sub{font-size:13px;color:#6E6E73;margin-top:2px}
 .grow{flex-grow:1;min-width:0}
@@ -140,12 +139,12 @@ a{color:#111;text-decoration:none}
 .dot{width:9px;height:9px;border-radius:5px;background:#111;margin:0 6px}
 .empty{padding:40px 0;text-align:center;font-size:15px;color:#6E6E73}
 .bar{position:fixed;left:0;right:0;bottom:0;background:#FFF;border-top:1px solid #EFEFF2}
-.bar div{max-width:430px;margin:0 auto;display:flex;gap:10px;padding:14px 20px 30px}
+.bar div{max-width:430px;margin:0 auto;display:flex;gap:10px;padding:14px 24px 30px}
 .btn{flex-grow:1;height:50px;border-radius:25px;border:none;background:#111;color:#FFF;font:600 16px Inter,-apple-system,sans-serif;cursor:pointer}
 .toast{position:fixed;left:50%;bottom:110px;transform:translateX(-50%);width:calc(min(430px,100%) - 40px);background:#111;color:#FFF;border-radius:14px;padding:12px 14px;font-size:14px;font-weight:600;display:none}
 .toast small{display:block;font-weight:400;color:#C7C7CC;font-size:13px;margin-top:2px}
-h1.list-title{margin:28px 20px 0;font-size:34px;font-weight:700;letter-spacing:-.035em;line-height:1.1}
-.by{margin:10px 20px 0;font-size:15px;color:#6E6E73}
+h1.list-title{margin:28px 24px 0;font-size:34px;font-weight:700;letter-spacing:-.035em;line-height:1.1}
+.by{margin:10px 24px 0;font-size:15px;color:#6E6E73}
 """
 
 CHECK = '<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="#FFF" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5 6.5 12 13 4.5"/></svg>'
@@ -177,6 +176,8 @@ def filters_html(base, items, city, cat, show_all, extra=None):
     extra = extra or {}
     cities = cities_of(items)
     nxt = cities[(cities.index(city) + 1) % len(cities)] if city in cities else cities[0]
+    if len(cities) <= 2:  # one city (plus "All places"): nothing to switch between
+        return f'<div class="city">{e(city)}</div>', cities
     out = f'<a class="city" href="{e(link(base, city=nxt, cat=cat, **extra))}" aria-label="Change city">{e(city)}{CHEVRON}</a>'
     return out, cities
 
@@ -187,6 +188,8 @@ def chips_html(base, items, city, cat, show_all, extra=None):
     shown = cats if show_all else cats[:4]
     if cat and cat not in shown:
         shown = shown[:3] + [cat]
+    if len(cats) < 2 and not cat:
+        return ""
     chips = "".join(f'<a class="chip{" on" if c == cat else ""}" href="{e(link(base, city=city, cat="" if c == cat else c, **extra))}">{e(c)}</a>' for c in shown)
     if len(cats) > 4 and not show_all:
         chips += f'<a class="chip icon" href="{e(link(base, city=city, cat=cat, all="1", **extra))}" aria-label="More categories">{SLIDERS}</a>'
@@ -209,11 +212,10 @@ def header(u, active, verified, root=None, back=""):
     n_v = db.q1("SELECT COUNT(DISTINCT COALESCE(NULLIF(place_id,''), lower(business))) n FROM recs "
                 f"WHERE sender=? AND {db.SENT}", (u["phone"],))["n"]
     n_r = db.q1("SELECT COUNT(*) n FROM recs WHERE recipient=?", (u["phone"],))["n"]
-    avatar = f'<div class="av">{e(u["name"][0].upper())}</div>' if u["name"] else ""
     brand = f'<a class="brand" href="{e(back)}" aria-label="Back to your Vouch chat">{BACK}' if back else '<div class="brand">'
     return f"""<div class="top">{brand}<div class="seal">{CHECK}</div>vouch{'</a>' if back else '</div>'}
-<div class="me"><span><b>{verified}</b> verified</span>{avatar}</div></div>
-<nav class="seg"><a class="{'on' if active == 'v' else ''}" href="{e(root)}">Vouched · {n_v}</a><a class="{'on' if active == 'r' else ''}" href="{e(root)}/received">Received · {n_r}</a></nav>"""
+<div class="me">{f"<span><b>{verified}</b> verified</span>" if verified else ""}</div></div>
+<nav class="seg"><a class="{'on' if active == 'v' else ''}" href="{e(root)}">Vouched{f" · {n_v}" if n_v else ""}</a><a class="{'on' if active == 'r' else ''}" href="{e(root)}/received">Received{f" · {n_r}" if n_r else ""}</a></nav>"""
 
 
 # ---------------------------------------------------------------- pages
@@ -228,7 +230,7 @@ def vouched_page(u, base_url, city=None, cat="", show_all=False, root=None, back
     for i in items:
         for n in i["to"]:
             counts[n] = counts.get(n, 0) + 1
-    people = people_html(base, counts, city, cat, frm) if counts else ""
+    people = people_html(base, counts, city, cat, frm) if len(counts) > 1 or frm else ""
     shown = apply_filters(items, city, cat, frm)
     use_photos = bool(shown) and all(i["photo"] for i in shown)
     rows = ""
@@ -238,10 +240,10 @@ def vouched_page(u, base_url, city=None, cat="", show_all=False, root=None, back
         label = ("Went: " + ", ".join(i["went"])) if i["went"] else "No one has gone yet"
         rows += f'<a class="row" href="{e(i["maps"])}"><span>{tile(i, use_photos)}</span><div class="grow"><div class="name">{e(i["name"])}</div><div class="sub">{e(i["area"])}</div></div><div class="faces" aria-label="{e(label)}">{faces}{more}</div></a>'
     if not shown:
-        rows = '<div class="empty">Nothing vouched here yet.</div>'
+        rows = '<div class="empty">Nothing here yet. I’m listening.</div>'
     share_url = base_url + link(f"/l/{u['share_token']}", city="" if city == ALL_PLACES else city, cat=cat)
     body = header(u, "v", db.verified_count(u["phone"]), root, back) + city_html + people + chips_html(base, items, city, cat, show_all, {"from": frm}) + \
-        f'<div class="list">{rows}</div>' + share_bar(share_url)
+        f'<div class="list">{rows}</div>' + (share_bar(share_url) if shown else "")
     return page(f"{first(u['name']) or 'Your'} vouches", body)
 
 
@@ -255,18 +257,16 @@ def received_page(u, base_url, city=None, cat="", frm="", show_all=False, root=N
     counts = {}
     for i in items:
         counts[i["from"]] = counts.get(i["from"], 0) + 1
-    top = sorted(counts, key=lambda n: -counts[n])[:4]
-    people = f'<a class="person{" on" if not frm else ""}" href="{e(link(base, city=city, cat=cat))}"><span style="background:#111;color:#FFF">All</span>Everyone</a>'
-    people += "".join(f'<a class="person{" on" if n == frm else ""}" href="{e(link(base, city=city, cat=cat, **{"from": n}))}"><span style="background:{face_color(n)}">{e(n[:1])}</span>{e(n)}</a>' for n in top)
+    people = people_html(base, counts, city, cat, frm) if len(counts) > 1 or frm else ""
     shown = apply_filters(items, city, cat, frm)
     use_photos = bool(shown) and all(i["photo"] for i in shown)
     rows = ""
     for i in shown:
         mark = f'<div class="seal" aria-label="You went">{CHECK}</div>' if i["status"] == "went" else ('<div class="dot" aria-label="New"></div>' if i["status"] == "new" else "")
-        rows += f'<a class="row" href="/r/{e(i["rec_id"])}"><span>{tile(i, use_photos)}</span><div class="grow"><div class="name">{e(i["name"])}</div><div class="sub">{e(i["area"])}</div></div>{mark}</a>'
+        rows += f'<a class="row" href="/r/{e(i["rec_id"])}"><span>{tile(i, use_photos)}</span><div class="grow"><div class="name">{e(i["name"])}</div><div class="sub">{e(" · ".join(x for x in ("From " + i["from"], i["area"]) if x))}</div></div>{mark}</a>'
     if not shown:
-        rows = '<div class="empty">No recs here yet.</div>'
-    body = header(u, "r", db.verified_count(u["phone"]), root, back) + city_html + f'<div class="people">{people}</div>' + \
+        rows = '<div class="empty">Nothing yet. Good friends are on it.</div>'
+    body = header(u, "r", db.verified_count(u["phone"]), root, back) + city_html + people + \
         chips_html(base, items, city, cat, show_all, {"from": frm}) + f'<div class="list">{rows}</div>'
     return page("Recs for you", body)
 
