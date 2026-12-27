@@ -609,7 +609,7 @@ def lists_page(u, city=""):
         return shell(name, _city_body(name, places, names, extra, base, vouched, friends, add_button), {**data, "lists": names, "shared": shared})
     tabs = f'<div class="top"><a class="back" href="{chat}" aria-label="Back to your chat">{pages.BACK}</a><a href="{chat}/recs">Vouched</a><a href="{chat}/recs/received">Received</a><a class="on" href="{base}">My Lists</a></div>'
     friends = friends_rows(base, friends_places(phone))
-    theirs = f'<h2 class="part">Friends</h2>{friends}' if friends else ""
+    theirs = f'<h2 class="part">Friends’ lists</h2>{friends}' if friends else ""
     if not everything and not friends:
         return shell("My Lists", tabs + f'<div class="hello"><h1>{HELLO}</h1><p>{QUIET}</p></div><div class="foot"><button class="btn" data-add>Add a list</button></div>', data)
     cities = "".join(city_link(base, c, by_city[c]) for c in order)

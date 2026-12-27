@@ -1543,6 +1543,6 @@ def test_friends_do_not_look_like_cities(env, monkeypatch):
     path, _, mine = _lists(env, monkeypatch)
     _friend_vouches(env, path, "Oleana", "Boston")
     page = env.client.get(path + "/lists").text
-    assert '<a class="pal"' in page and "<span>Simone<small>Boston</small></span>" in page
+    assert "Friends’ lists" in page and '<a class="pal"' in page and "<span>Simone<small>Boston</small></span>" in page
     of = page.split("?of=")[1].split('"')[0]
     assert "Save all" not in env.client.get(path + f"/lists?of={of}").text  # there's only one
