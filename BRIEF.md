@@ -154,7 +154,11 @@ How Vouch runs in the pilot, on any phone, with no WhatsApp and no sign-up. **No
 - Two speech-to-text models listen to every note, and Claude works out what was said from both, helped by the names and places this person has used before. Your message shows "•••" for a moment, then the words you said with the names put right, never "Voice note" or a time.
 - Vouch expects English (`VOICE_LANGUAGE`, default `en`).
 
-**When Vouch isn't sure, it asks.** "Did you mean Ganesh Emporium in Udaipur, for Simone?" [Yes] [No]. It asks when Google's place has another name or is somewhere else than they said, and, for voice notes, when the place or person is a real guess. When Vouch is sure, the card comes straight away, with Edit on it. After No: "Tell me again, or type it."
+**When Vouch isn't sure, it asks, before any card.** Getting the place right never depends on Edit (riya, Dec 27). Typed or spoken:
+- One place it can be: the card, straight away. That means one place with that name, or one where they said it is, or the one they've sent before.
+- More than one: "Which Potenza?" with up to three to tap, each with its neighborhood and city, then [Somewhere else]. Near the places they've sent recs in come first. They can also type where it is. A city, region or street is never a match.
+- After Somewhere else: "Where is it?" Nothing with that name: "Where is Potenza?"
+- Another name, somewhere else than they said, or a voice note that's a real guess: "Did you mean Ganesh Emporium in Udaipur, for Simone?" [Yes] [No]. After No: "Tell me again, or type it."
 
 **Recs page.** Two tabs with counts, **Vouched** and **Received**, then the city, the friends' faces and the kinds of place (each only when there's a choice to make). The icon opens the filters: City, Neighborhood, Type, and Sent to (or From). **Share this list** shares what's showing.
 
