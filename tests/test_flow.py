@@ -30,7 +30,8 @@ def env(monkeypatch):
 
     sent = []
     monkeypatch.setattr(services, "send", lambda to, body="", media_url="", content_sid="", variables=None, quick_replies=None: sent.append((to, body, media_url)) or True)
-    monkeypatch.setattr(services, "transcribe", lambda audio, t, names=(): "Vouch V&O on Newbury to Alexandra Zaoui. Tell her to ask for Bona, she's my favorite.")
+    monkeypatch.setattr(services, "transcribe", lambda audio, t: "Vouch V&O on Newbury to Alexandra Zaoui. Tell her to ask for Bona, she's my favorite.")
+    monkeypatch.setattr(services, "hear", lambda audio, t, names=(), places=(): ["Vouch V&O on Newbury to Alexandra Zaoui. Tell her to ask for Bona, she's my favorite."])
     media_store = {}
     monkeypatch.setattr(services, "download_media", lambda url: media_store.get(url, b"audio"))
     monkeypatch.setattr(services, "find_place", lambda business, hint="": {
@@ -39,7 +40,7 @@ def env(monkeypatch):
         "maps_url": "https://maps.google.com/?cid=123", "place_id": "place-vo" if "v" in business.lower() else "place-" + business,
         "photo_name": "places/vo/photos/1"})
 
-    def fake_interpret(text, image_b64=None, image_type=None, known_contacts=(), can_ask=False):
+    def fake_interpret(text, image_b64=None, image_type=None, known_contacts=(), can_ask=False, **more):
         t = text.lower()
         if can_ask and "?" in t:
             return {"intent": "find_rec", "location_hint": "Back Bay, Boston" if "back bay" in t else ("Nolita" if "nolita" in t else ""),
@@ -331,7 +332,7 @@ def test_app_asks_when_something_is_missing(env):
 def test_voice_note_that_fails_says_so(env, monkeypatch):
     def broken(audio, content_type, names=()):
         raise RuntimeError("no credit")
-    monkeypatch.setattr(sys.modules["app.services"], "transcribe", broken)
+    monkeypatch.setattr(sys.modules["app.services"], "hear", broken)
     path = signup(env, "Riya")
     assert env.client.post(path + "/say", files={"audio": ("note", b"x" * 2000, "audio/mp4")}).status_code == 200
     assert "That one got away from me." in env.client.get(path + "/log").text
@@ -339,25 +340,44 @@ def test_voice_note_that_fails_says_so(env, monkeypatch):
 
 def test_only_an_answer_to_a_question_is_read_with_what_came_before(env, monkeypatch):
     read, replies = [], ["Who’s it for?", "None of your friends have sent you one yet.", "Hello."]
-    monkeypatch.setattr(sys.modules["app.services"], "interpret", lambda text, **k: read.append(text) or {"intent": "chat", "chat_reply": replies[len(read) - 1]})
+    monkeypatch.setattr(sys.modules["app.services"], "interpret", lambda text, earlier="", **k: read.append((earlier + " " + text).strip()) or {"intent": "chat", "chat_reply": replies[len(read) - 1]})
     path = signup(env, "Riya")
     for text in ("V&O", "Sam", "what do you do"):
         env.client.post(path + "/say", data={"text": text})
-    assert read == ["V&O", "V&O Sam", "what do you do"]
+    assert read == ["V&O", "They said: V&O\nVouch asked: Who’s it for? Sam", "what do you do"]
 
 
-def test_voice_notes_know_friends_names_and_survive_a_retired_model(monkeypatch):
+def _fake_openai(monkeypatch, answers):
+    """answers: model -> text, or a status code for a model that fails."""
     from app import services
-    tried = []
+    sent = {}
 
     def post(url, headers, files, data, timeout):
-        tried.append(data)
-        gone = data["model"] == "whisper-1"
-        return type("R", (), {"status_code": 404 if gone else 200, "text": "", "raise_for_status": lambda self: None, "json": lambda self: {"text": " hi "}})()
+        sent[data["model"]] = data
+        a = answers[data["model"]]
+
+        def check():
+            if isinstance(a, int):
+                raise RuntimeError(a)
+        return type("R", (), {"raise_for_status": staticmethod(check), "json": staticmethod(lambda: {"text": a})})()
     monkeypatch.setattr(services, "OPENAI_API_KEY", "k")
     monkeypatch.setattr(services.httpx, "post", post)
-    assert services.transcribe(b"x", "audio/mp4", names=["Alexandra Zaoui"]) == "hi"
-    assert [d["model"] for d in tried] == ["whisper-1", "gpt-transcribe"] and "Alexandra Zaoui" in tried[0]["prompt"]
+    return services, sent
+
+
+def test_voice_notes_are_heard_twice_with_known_names(monkeypatch):
+    services, sent = _fake_openai(monkeypatch, {"gpt-transcribe": " a ", "whisper-1": "b"})
+    assert services.hear(b"x", "audio/mp4", ["Simone"], ["Ganesh Emporium, <Udaipur>"]) == ["a", "b"]
+    assert sent["gpt-transcribe"]["keywords[]"] == ["Vouch", "Simone", "Ganesh Emporium, Udaipur"] and sent["gpt-transcribe"]["languages[]"] == "en"
+    assert "Vouch Ganesh Emporium, Udaipur to Simone." in sent["whisper-1"]["prompt"] and sent["whisper-1"]["language"] == "en"
+
+
+def test_voice_notes_survive_a_retired_model(monkeypatch):
+    services, _ = _fake_openai(monkeypatch, {"gpt-transcribe": "a", "whisper-1": 404})
+    assert services.hear(b"x", "audio/mp4") == ["a"]
+    services, _ = _fake_openai(monkeypatch, {"gpt-transcribe": 429, "whisper-1": 429})
+    with pytest.raises(RuntimeError):
+        services.hear(b"x", "audio/mp4")
 
 
 def test_photos_are_remembered_by_the_browser(env, monkeypatch):
@@ -722,4 +742,59 @@ def test_old_recs_get_their_place_once_and_only_when_sure(env, monkeypatch):
 def test_a_sure_match_needs_the_same_name():
     from app.services import same_place
     assert same_place("Oberoi Hotel", "The Oberoi, New Delhi") and same_place("Abraco", "Abraço")
+    assert same_place("TimeOut Market", "Time Out Market Boston") and same_place("Barrys", "Barry's")
+    assert not same_place("Kanish Emporium", "Bookish Emporium of Arkansas")
     assert not same_place("Avos Kitchen", "Avo Cafe") and not same_place("The Hotel", "Taj Hotel")
+
+
+def _voice(env, monkeypatch, heard, understood, place=None):
+    """Someone who once sent Ganesh Emporium to Simone sends a voice note. Returns their chat and what Claude was told."""
+    from app import services, webapp
+    u = webapp.new_user("Riya")
+    for name, sent in (("Ganesh Emporium", True), ("Bookish Emporium", False)):  # the second is a card they never sent
+        rec = env.db.new_rec(sender=u["phone"], recipient="", recipient_name="Simone", business=name, category="Store", city="Udaipur",
+                             area="", address="", maps_url="m", place_id=name, photo_name="", note="", checkin_due="")
+        if sent:
+            env.db.log_event(rec, "shared")
+    told = {}
+    monkeypatch.setattr(services, "hear", lambda audio, t, names=(), places=(): told.update(names=names, places=places) or heard)
+    monkeypatch.setattr(services, "interpret", lambda text, **k: told.update(k) or {"intent": "send_rec", "note": "", **understood})
+    if place:
+        monkeypatch.setattr(services, "find_place", lambda b, hint="": {"category": "", "maps_url": "m", "photo_name": "", "area": "", "address": "", **place})
+    path = f"/app/u/{u['token']}"
+    env.client.post(path + "/say", files={"audio": ("note", b"x" * 2000, "audio/mp4")})
+    return path, told
+
+
+GANESH = {"name": "Ganesh Emporium", "city": "Udaipur", "address": "Udaipur, Rajasthan", "place_id": "g"}
+
+
+def test_voice_note_uses_what_vouch_knows_and_shows_the_clean_words(env, monkeypatch):
+    path, told = _voice(env, monkeypatch, ["Vouchkanish Emporium to Simone and Oedipor.", "Valch Ganesh"],
+                        {"business_name": "Ganesh Emporium", "recipient_name": "Simone", "location_hint": "Udaipur", "unsure": False,
+                         "said": "Vouch Ganesh Emporium to Simone in Udaipur."}, GANESH)
+    assert told["names"] == ["Simone"] and told["places"] == ["Ganesh Emporium, Udaipur"] and len(told["readings"]) == 2
+    log = env.client.get(path + "/log").text
+    assert "“Vouch Ganesh Emporium to Simone in Udaipur.”" in log and "Oedipor" not in log and "Did you mean" not in log
+
+
+def test_vouch_asks_when_the_place_does_not_fit(env, monkeypatch):
+    wrong = {"name": "Bookish Emporium of Arkansas", "city": "Heber Springs", "address": "514 W Main St", "place_id": "b"}
+    said = {"business_name": "Kanish Emporium", "recipient_name": "Simone", "location_hint": "", "unsure": False, "said": "Vouch Kanish Emporium to Simone."}
+    path, _ = _voice(env, monkeypatch, ["Vouchkanish Emporium to Simone"], said, wrong)
+    count = lambda: env.db.q1("SELECT COUNT(*) n FROM recs")["n"]
+    log = env.client.get(path + "/log").text
+    assert "Did you mean Bookish Emporium of Arkansas in Heber Springs, for Simone?" in log and count() == 2
+    env.client.post(path + "/guess", data={"a": "no"})
+    log = env.client.get(path + "/log").text
+    assert "Tell me again, or type it." in log and 'value="yes"' not in log and count() == 2
+    env.client.post(path + "/say", data={"text": "Kanish Emporium for Simone"})
+    env.client.post(path + "/say", data={"text": "Yes."})  # typing it works too
+    assert count() == 3
+
+
+def test_a_silent_note_and_a_guess_vouch_is_unsure_of(env, monkeypatch):
+    path, _ = _voice(env, monkeypatch, [], {})
+    assert "I didn’t hear anything" in env.client.get(path + "/log").text
+    path, _ = _voice(env, monkeypatch, ["x"], {"business_name": "Ganesh Emporium", "recipient_name": "Simon", "location_hint": "Udaipur", "unsure": True}, GANESH)
+    assert "Did you mean Ganesh Emporium in Udaipur, for Simon?" in env.client.get(path + "/log").text

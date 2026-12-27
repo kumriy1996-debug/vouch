@@ -38,6 +38,8 @@ NOT_UNDERSTOOD = "Give me a place and a person. I’ll take it from there."
 NO_VOICE = "I can’t hear voice notes yet. Type it for now."
 TROUBLE = "That one got away from me. Send it again?"
 AGREE = 'By continuing, you accept the <a href="/privacy">privacy policy</a>.'
+NOT_HEARD = "I didn’t hear anything. Try again, a little closer."
+SAY_AGAIN = "Tell me again, or type it."
 NONE_YET = "None of your friends have sent you one yet."
 PLANS = {"yes": "I’ll try it", "someday": "Save for later", "week": "This week", "month": "This month"}
 FIRST = {k: PLANS[k] for k in ("yes", "someday")}  # nobody has to turn a friend down: not answering is the no
@@ -102,25 +104,37 @@ def user(token):
 
 # ---------------------------------------------------------------- what happens when you tell Vouch something
 
-def handle(u, text, logged=False):
-    """Turns a typed message or voice-note transcript into a rec card (not sent yet: you send it)."""
+def handle(u, text, readings=(), message=None):
+    """Turns what they typed or said into a rec card (not sent yet: they send it), or a question if Vouch isn't sure.
+    For a voice note, readings is each way it was heard, and message the chat line to put the words in."""
     phone = u["phone"]
     text = (text or "").strip()
     if not text:
         return
-    if not logged:
-        db.log_message(phone, "in", text)
+    if message is None:
+        message = db.log_message(phone, "in", text)
+    guess = open_guess(phone)
+    if guess:
+        db.clear_pending(phone)
+        short = re.sub(r"[^a-z ]", "", text.lower()).strip()
+        if short in ("yes", "yes please", "yeah", "yep", "yup", "ya", "correct", "thats right", "right"):
+            return add_rec(phone, **guess)
+        if short in ("no", "nope", "nah"):
+            return db.log_message(phone, "out", SAY_AGAIN)
     # If Vouch just asked a question ("Who's it for?"), read the answer together with what came before.
     last = db.q("SELECT direction, text, created_at FROM messages WHERE phone=? ORDER BY id DESC LIMIT 3", (phone,))
-    context = text
+    earlier = ""
     if len(last) == 3 and last[1]["direction"] == "out" and last[1]["text"].rstrip().endswith("?") and last[2]["direction"] == "in" \
             and db.now() - datetime.fromisoformat(last[1]["created_at"]) < timedelta(minutes=15):
-        context = last[2]["text"] + " " + text
+        earlier = f"They said: {last[2]['text']}\nVouch asked: {last[1]['text']}"
+    more = {"readings": readings, "known_contacts": friends_of(phone), "known_places": places_of(phone)} if readings else {}
     try:
-        intent = services.interpret(context, can_ask=True)
+        intent = services.interpret(text, can_ask=True, earlier=earlier, **more)
     except Exception:
         log.exception("app: could not read %r", text)
         return db.log_message(phone, "out", TROUBLE)
+    if readings and intent.get("said"):  # show what they said, with the names put right
+        db.x("UPDATE messages SET text=? WHERE id=?", ("“" + intent["said"].strip(" “”\"") + "”", message))
     if intent.get("intent") == "find_rec":
         found = find_recs(phone, intent.get("location_hint", ""), intent.get("category", ""))
         return db.log_message(phone, "found", " ".join(found)) if found else db.log_message(phone, "out", NONE_YET)
@@ -129,11 +143,41 @@ def handle(u, text, logged=False):
     to = intent["recipient_name"].strip()
     if to.lower() in ("me", "myself"):
         to = u["name"] or "you"
-    place = services.find_place(intent["business_name"], intent.get("location_hint", ""))
+    where = intent.get("location_hint", "")
+    place = services.find_place(intent["business_name"], where)
+    found = bool(place["place_id"])
+    fits = services.same_place(intent["business_name"], place["name"]) and services.right_area(where, place)
+    if (found and not fits) or (readings and (intent.get("unsure") or not found)):
+        db.set_pending(phone, "app_guess", json.dumps({"place": place, "to": to, "note": intent.get("note", "")}))
+        spot = place["city"] or place["area"]
+        return db.log_message(phone, "out", f"Did you mean {place['name']}{f' in {spot}' if spot else ''}, for {to}?")
+    add_rec(phone, place, to, intent.get("note", ""))
+
+
+def add_rec(phone, place, to, note):
     db.new_rec(sender=phone, recipient="", recipient_name=to,
                business=place["name"], category=place["category"], city=place["city"], area=place["area"],
                address=place["address"], maps_url=place["maps_url"], place_id=place["place_id"],
-               photo_name=place["photo_name"], note=intent.get("note", ""), checkin_due="")
+               photo_name=place["photo_name"], note=note, checkin_due="")
+
+
+def open_guess(phone):
+    """The rec behind a "Did you mean …?" they haven't answered yet."""
+    p = db.get_pending(phone)
+    return json.loads(p["data"]) if p and p["kind"] == "app_guess" else None
+
+
+def friends_of(phone):
+    """Names this person uses, the latest first: people they sent recs to, and people who sent them one.
+    Cards they never sent don't count, here or in places_of: those may be Vouch's own mistakes."""
+    rows = db.q("SELECT CASE WHEN sender=:me THEN recipient_name ELSE (SELECT name FROM users WHERE phone=sender) END AS n "
+                f"FROM recs WHERE recipient=:me OR (sender=:me AND {db.SENT}) ORDER BY created_at DESC LIMIT 60", {"me": phone})
+    return list(dict.fromkeys(r["n"] for r in rows if r["n"]))[:20]
+
+
+def places_of(phone):
+    rows = db.q(f"SELECT business, city, area FROM recs WHERE recipient=:me OR (sender=:me AND {db.SENT}) ORDER BY created_at DESC LIMIT 60", {"me": phone})
+    return list(dict.fromkeys(", ".join(x for x in (r["business"], r["city"] or r["area"]) if x) for r in rows))[:20]
 
 
 def find_recs(phone, where="", category=""):
@@ -165,17 +209,19 @@ def fill_in_old_places():
 
 
 def handle_voice(u, audio, content_type):
-    db.log_message(u["phone"], "in", "Voice note")
-    friends = [r["recipient_name"] for r in db.q("SELECT DISTINCT recipient_name FROM recs WHERE sender=? LIMIT 50", (u["phone"],)) if r["recipient_name"]]
+    phone = u["phone"]
+    message = db.log_message(phone, "in", "Voice note")
     try:
-        text = services.transcribe(audio, content_type.split(";")[0] or "audio/mp4", names=friends)
+        heard = services.hear(audio, content_type.split(";")[0] or "audio/mp4", friends_of(phone), places_of(phone))
     except Exception:  # e.g. the OpenAI account ran out of credit
         log.exception("app: could not transcribe a voice note")
-        return db.log_message(u["phone"], "out", TROUBLE)
-    if text is None:
-        return db.log_message(u["phone"], "out", NO_VOICE)
-    db.x("UPDATE messages SET text=? WHERE id=(SELECT MAX(id) FROM messages WHERE phone=?)", ("“" + text + "”", u["phone"]))
-    handle(u, text, logged=True)
+        return db.log_message(phone, "out", TROUBLE)
+    if heard is None:
+        return db.log_message(phone, "out", NO_VOICE)
+    if not heard:
+        return db.log_message(phone, "out", NOT_HEARD)
+    db.x("UPDATE messages SET text=? WHERE id=?", ("“" + heard[0] + "”", message))
+    handle(u, heard[0], readings=heard, message=message)
 
 
 def mark_shared(u, rec_id, nudge=False):
@@ -336,7 +382,11 @@ h2{margin:0;font-size:22px;font-weight:700;letter-spacing:-.02em;line-height:1.2
 .foot input{flex:1;height:42px;border:1px solid #E5E5EA;border-radius:21px;background:#F5F5F7;padding:0 16px;font-size:16px;outline:none;min-width:0}
 .mic{width:44px;height:44px;border-radius:22px;border:none;background:#111;display:flex;align-items:center;justify-content:center;flex-shrink:0;padding:0}
 .foot input:placeholder-shown+.send{display:none}
-.mic.rec{background:#6E6E73}
+.rec{display:flex;align-items:center;gap:10px}
+.rec .drop{width:44px;height:44px;border:none;border-radius:22px;background:#F2F2F4;display:flex;align-items:center;justify-content:center;flex-shrink:0;padding:0}
+.rec .live{flex:1;min-width:0;height:44px;border-radius:22px;background:#F5F5F7;border:1px solid #E5E5EA;display:flex;align-items:center;gap:10px;padding:0 16px}
+.rec .live i{width:8px;height:8px;border-radius:4px;background:#111;flex-shrink:0;animation:beat 1.2s ease-in-out infinite}@keyframes beat{50%{opacity:.2}}
+.rec canvas{flex:1;min-width:0;height:26px}.rec time{font-size:14px;font-variant-numeric:tabular-nums;color:#6E6E73}
 .hint{padding:8px 14px 0;text-align:center}
 
 /* small pages: edit, privacy, lost link */
@@ -349,6 +399,7 @@ h2{margin:0;font-size:22px;font-weight:700;letter-spacing:-.02em;line-height:1.2
 """
 
 CHECK = pages.CHECK
+CROSS = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#111" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m3 3 10 10M13 3 3 13"/></svg>'
 MIC = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#FFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>'
 SEND = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#FFF" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/></svg>'
 PIN = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>'
@@ -540,10 +591,55 @@ def timeline(u, base_url):
             out.append(f'<div class="when" data-ts="{e(when)}"></div>')
         before = when
         out.append(html)
+    if open_guess(phone):
+        out.append(replies(f"/app/u/{u['token']}/guess", {"yes": "Yes", "no": "No"}))
     if len(recs) == 1 and not unsent and services.email_on() and not u["email"]:
         out.append(f'<div class="vo">Want me to write when {e(first(friend_name(recs[0])))} goes?</div><form class="mail" method="post" action="/app/u/{e(u["token"])}/email">'
                    '<input class="line" type="email" name="email" placeholder="Your email" aria-label="Your email" autocomplete="email" required><button>Yes</button></form>')
     return "".join(out) or f'<div class="vo">{OPENER}</div>'
+
+
+# While you talk, this takes the text box's place: X to drop it, the wave shows it hears you, the arrow sends it.
+RECORDER = f"""<div class="rec" id="rec" hidden><button type="button" class="drop" id="drop" aria-label="Cancel voice note">{CROSS}</button>
+<div class="live"><i></i><canvas id="wave" aria-hidden="true"></canvas><time id="clock">0:00</time></div>
+<button type="button" class="mic" id="sendnote" aria-label="Send voice note">{SEND}</button></div>"""
+
+RECORDER_JS = """
+var $=function(id){return document.getElementById(id)},mic=$('mic'),send=$('send'),inp=$('t'),form=$('f'),MAX=120;
+function say(t){$('say').textContent=t||'';$('say').hidden=!t;}
+if(mic){
+ inp.addEventListener('input',function(){var has=inp.value.trim()!=='';send.hidden=!has;mic.hidden=has;});
+ var note=null,sound=null;
+ var clock=function(s){return Math.floor(s/60)+':'+('0'+Math.floor(s%60)).slice(-2);};
+ var draw=function(){
+  if(!note)return;var c=$('wave'),k=window.devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight,g=c.getContext('2d'),now=Date.now();
+  if(note.ear&&now-note.last>70){var d=new Uint8Array(note.ear.fftSize),top=0;note.ear.getByteTimeDomainData(d);
+   for(var i=0;i<d.length;i++)top=Math.max(top,Math.abs(d[i]-128)/128);note.bars.push(Math.min(1,top*1.6));note.last=now;}
+  c.width=w*k;c.height=h*k;g.scale(k,k);g.lineCap='round';g.lineWidth=2.5;g.strokeStyle='#111';
+  var n=Math.floor(w/5),b=note.bars.slice(-n);
+  for(var j=0;j<b.length;j++){var x=w-(b.length-j)*5+2,y=Math.max(1,b[j]*(h-4)/2);g.beginPath();g.moveTo(x,h/2-y);g.lineTo(x,h/2+y);g.stroke();}
+  var s=(now-note.start)/1000;$('clock').textContent=clock(s);if(s>=MAX){finish(true);return;}
+  requestAnimationFrame(draw);};
+ var finish=function(keep){if(!note)return;var n=note;note=null;n.keep=keep;n.secs=(Date.now()-n.start)/1000;$('rec').hidden=true;form.hidden=false;
+  if(n.mr.state!=='inactive')n.mr.stop();};
+ $('drop').onclick=function(){finish(false);};$('sendnote').onclick=function(){finish(true);};
+ mic.onclick=function(){
+  if(note||mic.disabled)return;say();
+  if(!navigator.mediaDevices||!window.MediaRecorder){say('This browser can’t record. Type it instead.');return;}
+  mic.disabled=true;var Ctx=window.AudioContext||window.webkitAudioContext;
+  try{sound=sound||(Ctx&&new Ctx());if(sound&&sound.state!=='running')sound.resume();}catch(x){sound=null;}
+  navigator.mediaDevices.getUserMedia({audio:{noiseSuppression:true,autoGainControl:true}}).then(function(st){
+   mic.disabled=false;var chunks=[],mr=new MediaRecorder(st,{audioBitsPerSecond:128000}),n={mr:mr,bars:[],last:0,start:Date.now()};
+   try{if(sound){n.ear=sound.createAnalyser();n.ear.fftSize=1024;sound.createMediaStreamSource(st).connect(n.ear);}}catch(x){n.ear=null;}
+   mr.ondataavailable=function(ev){chunks.push(ev.data)};
+   mr.onstop=function(){st.getTracks().forEach(function(t){t.stop()});if(note===n)finish(false);
+    if(!n.keep)return;var type=(mr.mimeType||'audio/mp4').split(';')[0],blob=new Blob(chunks,{type:type});
+    if(n.secs<1||blob.size<1000){say('That was quick. Tap the mic, talk, then tap the arrow.');return;}
+    bubble('me','Voice note '+clock(n.secs));var fd=new FormData();fd.append('audio',blob,'note');post(fd);};
+   mr.start();n.start=Date.now();note=n;form.hidden=true;$('rec').hidden=false;$('hint').hidden=true;draw();
+  }).catch(function(){mic.disabled=false;say('I can’t hear you yet. Allow the microphone for this page, or type it.');});};
+}
+"""
 
 
 def chat_page(u, base_url):
@@ -560,7 +656,7 @@ def chat_page(u, base_url):
 <div class="foot"><form id="f"><input id="t" placeholder="{ask}" aria-label="{ask}" autocomplete="off" enterkeyhint="send">
 <button type="submit" class="mic send" id="send" aria-label="Send"{' hidden' if voice else ''}>{SEND}</button>
 {f'<button type="button" class="mic" id="mic" aria-label="Voice note">{MIC}</button>' if voice else ''}</form>
-<div class="hint small" id="hint" hidden>Keep me close: Share, then Add to Home Screen.</div></div>
+{RECORDER if voice else ""}<div class="hint small" id="say" role="status" hidden></div><div class="hint small" id="hint" hidden>Keep me close: Share, then Add to Home Screen.</div></div>
 </div>
 <script>{FIT}
 var T={json.dumps(token)}, busy=false;
@@ -580,17 +676,7 @@ function share(s,btn){{
   fetch('/app/u/'+T+'/shared/'+s.id,{{method:'POST',body:d}}).then(function(){{refresh(true);}});}};
  if(navigator.share){{navigator.share({{text:s.text,url:s.url}}).then(done).catch(function(){{}});return;}}
  (navigator.clipboard?navigator.clipboard.writeText((s.text?s.text+' ':'')+s.url):Promise.resolve()).then(function(){{btn.textContent='Link copied';done();}});}}
-var rec=null,chunks=[],mic=document.getElementById('mic'),send=document.getElementById('send'),inp=document.getElementById('t');
-if(mic)inp.addEventListener('input',function(){{var has=inp.value.trim()!=='';send.hidden=!has;mic.hidden=has;}});
-if(mic)mic.onclick=function(){{
- if(rec){{rec.stop();return;}}
- if(!navigator.mediaDevices||!window.MediaRecorder){{document.getElementById('t').focus();return;}}
- navigator.mediaDevices.getUserMedia({{audio:true}}).then(function(st){{chunks=[];rec=new MediaRecorder(st);mic.classList.add('rec');
-  rec.ondataavailable=function(ev){{chunks.push(ev.data)}};
-  rec.onstop=function(){{st.getTracks().forEach(function(t){{t.stop()}});mic.classList.remove('rec');var type=(rec.mimeType||'audio/mp4').split(';')[0];rec=null;
-   var blob=new Blob(chunks,{{type:type}});if(blob.size<1000)return;bubble('me','Voice note');var fd=new FormData();fd.append('audio',blob,'note');post(fd);}};
-  rec.start();}}).catch(function(){{document.getElementById('t').focus();}});}};
-var standalone=window.navigator.standalone||matchMedia('(display-mode: standalone)').matches;
+{RECORDER_JS}var standalone=window.navigator.standalone||matchMedia('(display-mode: standalone)').matches;
 if({json.dumps(regular)}&&!standalone&&/iPhone|iPad/.test(navigator.userAgent))document.getElementById('hint').hidden=false;
 if('serviceWorker' in navigator)navigator.serviceWorker.register('/app/sw.js',{{scope:'/app/'}}).catch(function(){{}});
 log.dataset.h=log.innerHTML;down();setInterval(refresh,8000);

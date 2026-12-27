@@ -150,6 +150,12 @@ How Vouch runs in the pilot, on any phone, with no WhatsApp and no sign-up. **No
 
 **Ask Vouch.** "Dinner in Nolita on Friday?" Vouch answers with up to three cards that fit the place and the kind: what friends sent you first, then your own recs. Only ever places people vouched for, never its own pick. Nothing fits: "None of your friends have sent you one yet." In the app only, not on WhatsApp or Telegram.
 
+**Voice notes.** Tap the microphone, talk, tap the arrow. While you talk, the text box turns into: an X to drop the note, a wave that moves with your voice, the time, and the arrow to send. Two minutes at most.
+- Two speech-to-text models listen to every note, and Claude works out what was said from both, helped by the names and places this person has used before. The chat shows the cleaned-up words, not the raw transcript.
+- Vouch expects English (`VOICE_LANGUAGE`, default `en`).
+
+**When Vouch isn't sure, it asks.** "Did you mean Ganesh Emporium in Udaipur, for Simone?" [Yes] [No]. It asks when Google's place has another name or is somewhere else than they said, and, for voice notes, whenever the place or person is a guess. After No: "Tell me again, or type it."
+
 **Recs page.** Two tabs with counts, **Vouched** and **Received**, then the city, the friends' faces and the kinds of place. The icon opens the filters: City, Neighborhood, Type, and Sent to (or From). **Share this list** shares what's showing.
 
 **When Vouch asks "Did you make it?"** The friend sets the timing. If they use Vouch, it asks them in their own chat. It can't text the others, so it gives the sender a ready-made text: "Has Alexandra been to V&O Salon?" **Ask Alexandra**.
@@ -181,6 +187,7 @@ App copy:
 - Friend: **I’ll try it**, "Save for later" / "When, do you think?" → "Enjoy it." / "I’ve got it." (and with email on, "Want a reminder?") / "Did you make it?" → "Riya will love that." or "Good to know.", then "Where do you send everyone?" / after "Not yet": "No rush. When, do you think?"
 - Edit, until the friend has been: "What did I get wrong?" Place, For, In your words, **Save**, "Back", "Take it back". Changing who it's for turns it back into a card to send. A deleted rec's link says "This one’s gone."
 - Trouble: "Give me a place and a person. I’ll take it from there." / "I can’t hear voice notes yet. Type it for now." / "That one got away from me. Send it again?"
+- Voice: "That was quick. Tap the mic, talk, then tap the arrow." / "I didn’t hear anything. Try again, a little closer." / "I can’t hear you yet. Allow the microphone for this page, or type it." / "This browser can’t record. Type it instead."
 - Empty lists: "Nothing here yet. I’m listening." / "Nothing yet. Good friends are on it."
 - Home Screen hint (iPhone, in Safari only): "Keep me close: Share, then Add to Home Screen."
 - Emails: "Your Vouch link", "Did you make it to V&O Salon?", "Still want to try V&O Salon?", "Alexandra went to V&O Salon". Each ends with a "Stop emails" link.

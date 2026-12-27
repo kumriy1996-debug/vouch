@@ -434,6 +434,15 @@ async def app_say(token: str, request: Request):
     return {"ok": True}
 
 
+@app.post("/app/u/{token}/guess")
+def app_guess(token: str, a: str = Form("")):
+    """Their answer to "Did you mean …?" """
+    u = _app_user(token)
+    if a in ("yes", "no") and webapp.open_guess(u["phone"]):
+        webapp.handle(u, a.capitalize())
+    return RedirectResponse(f"/app/u/{token}", status_code=303)
+
+
 @app.post("/app/u/{token}/shared/{rec_id}")
 def app_shared(token: str, rec_id: str, name: str = Form(""), nudge: str = Form("")):
     u = _app_user(token)
