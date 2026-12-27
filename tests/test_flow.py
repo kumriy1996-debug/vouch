@@ -162,13 +162,13 @@ def test_pages(env):
     link = last_to(env, RIYA).split("\n")[-1]
     token = link.rsplit("/me/", 1)[1]
     page = env.client.get(f"/me/{token}").text
-    assert "V&amp;O Salon" in page and "Back Bay" in page and "Alexandra went" in page and "Share this list" in page
+    assert "V&amp;O Salon" in page and "Back Bay" in page and 'aria-label="Alexandra Zaoui went"' in page and "Share this list" in page
     assert "/photo/" in page  # every row has a photo, so photos are shown
     page = env.client.get(f"/me/{token}?cat=Hair").text
     assert 'class="chip on"' in page
     alex_token = env.db.user(ALEX)["token"]
     rec_page = env.client.get(f"/me/{alex_token}/received").text
-    assert "V&amp;O Salon" in rec_page and "<b>You went</b>" in rec_page and "Riya" in rec_page
+    assert "V&amp;O Salon" in rec_page and 'aria-label="You went"' in rec_page and "Riya" in rec_page
     share_token = env.db.user(RIYA)["share_token"]
     public = env.client.get(f"/l/{share_token}?city=Boston&cat=Hair").text
     assert "Boston hair" in public and "Vouched for by Riya" in public
@@ -668,13 +668,20 @@ def test_recs_page_explains_itself(env):
     from app import pages
     assert pages.bucket("Nail salon") == "Nails" and pages.bucket("Hair salon") == "Hair"
     page = c.get(path + "/recs").text
-    assert "Back Bay · <b>Simone went</b>" in page and page.count(" went</b>") == 1 and "fine" not in page
+    assert 'aria-label="Simone Weil went"' in page and page.count(" went\"") == 1 and "fine" not in page  # one friend: a tick
+    assert 'class="face"' not in page and "verified" not in page
     assert page.count('<img class="tile"') == 5 and page.count('<div class="tile">P</div>') == 1  # one missing photo doesn't hide the others
     assert page.count('class="person"') == 7 and "Simone</a>" in page
     env.db.x("UPDATE recs SET answer='loved' WHERE recipient_name='Maya'")
-    assert re.search("<b>(Maya and Simone|Simone and Maya) went</b>", c.get(path + "/recs").text)
+    page = c.get(path + "/recs").text
+    assert page.count('class="face"') == 2 and 'class="more"' not in page  # two: their initials
+    for to in ("Eileen", "Yuval"):
+        rec = env.db.new_rec(sender=phone, recipient="", recipient_name=to, business="V&O Salon", category="", city="Boston", area="Back Bay", address="",
+                             maps_url="m", place_id="V&O Salon", photo_name="", note="", checkin_due="")
+        env.db.log_event(rec, "shared")
     env.db.x("UPDATE recs SET answer='loved' WHERE business='V&O Salon'")
-    assert "and 2 others went</b>" in c.get(path + "/recs").text
+    page = c.get(path + "/recs").text
+    assert page.count('class="face"') == 3 and '<span class="more">+2</span>' in page  # five: three, and the rest as a number
 
 
 def test_recs_opened_before_starting_are_waiting(env):
@@ -866,7 +873,7 @@ def test_the_chat_keeps_the_original_cards(env):
     log = c.get(path + "/log").text
     assert "Alexandra opened your rec</b>" in log and re.search("Good call.*Verified recs.*<b>1</b>", log)
     recs = c.get(path + "/recs").text
-    assert "Vouched · 1" in recs and "<b>1</b> verified" in recs and 'class="person"' not in recs  # one friend: nothing to choose
+    assert "Vouched · 1" in recs and 'class="person"' not in recs  # one friend: nothing to choose
 
 
 def test_old_recs_get_their_place_once_and_only_when_sure(env, monkeypatch):

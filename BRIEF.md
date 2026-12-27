@@ -49,8 +49,8 @@ To Riya:
 > Verified recs: 4
 
 **6. Riya's page.** She can text "my recs" any time to get a private link to her web page:
-- **Vouched**: every place she's recommended. Filter by city (tap the big title) and category (chips, plus a filter button for more). Each row says who went, in words: "Simone went". **Share this list** gives a public, read-only link like "Riya's New York restaurants".
-- **Received**: every rec friends sent her. Same filters, plus a filter by friend (top recommenders, then everyone). "You went" is said in words, and a black dot means "new".
+- **Vouched**: every place she's recommended. Filter by city (tap the big title) and category (chips, plus a filter button for more). On the right of a row: nothing until someone goes, a tick once one friend has, then their initials in small overlapping circles, three at most and "+2" for the rest. **Share this list** gives a public, read-only link like "Riya's New York restaurants".
+- **Received**: every rec friends sent her. Same filters, plus a filter by friend (top recommenders, then everyone). A tick means "you went" and a dot means "new".
 
 ### When Vouch needs one more thing
 - **Doesn't know who "Sam" is** → "Which Sam? Share their contact once and I'll remember." Riya shares the contact card (or types the number). From then on, "Sam" just works.

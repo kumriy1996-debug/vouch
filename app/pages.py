@@ -62,7 +62,7 @@ def vouched_items(phone):
         if r["recipient_name"] and first(r["recipient_name"]) not in g["to"]:
             g["to"].append(first(r["recipient_name"]))
         if r["answer"] in db.WENT:
-            g["went"].append(first(r["recipient_name"]) or "A friend")
+            g["went"].append(r["recipient_name"] or "A friend")
         if r["photo_name"] and not g["photo"]:
             g["photo"] = r["id"]
     return list(groups.values())
@@ -105,7 +105,7 @@ def cats_of(items):
 THEME = """
 :root{color-scheme:light dark;--bg:#FFF;--chat:#F5F5F7;--card:#FFF;--inset:#F5F5F7;--menu:#FFF;--field:#F5F5F7;--fill:#F2F2F4;--raised:#FFF;--line:#E5E5EA;--ink:#111;--on-ink:#FFF;--mark:#111;--on-mark:#FFF;--title:700;--soft:#3A3A3C;--grey:#6E6E73;--face:#E8E4DE}
 @media (prefers-color-scheme:dark){:root{--bg:#000;--chat:#000;--card:#1C1C1E;--inset:#2C2C2E;--menu:#2C2C2E;--field:#1C1C1E;--fill:#2C2C2E;--raised:#48484A;--line:#2C2C2E;--ink:#E5E5EA;--on-ink:#111;--mark:#3A3A3C;--on-mark:#E5E5EA;--title:600;--soft:#D1D1D6;--grey:#98989D;--face:#3A3A3C}
-.person span:not(.all){background:#3A3A3C!important}}
+.face,.person span:not(.all){background:#3A3A3C!important}}
 """
 
 
@@ -121,7 +121,6 @@ a{color:var(--ink);text-decoration:none}button,select{font:inherit;color:var(--i
 .top{display:flex;align-items:center;justify-content:space-between;padding:22px 20px 0}
 .brand{display:flex;align-items:center;gap:7px;font-size:16px;font-weight:var(--title);letter-spacing:-.02em}
 .seal{color:var(--on-mark);width:22px;height:22px;border-radius:11px;background:var(--mark);display:flex;align-items:center;justify-content:center}
-.me{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--grey)}.me b{color:var(--ink);font-weight:600}
 .av{width:32px;height:32px;border-radius:16px;background:var(--face);font-size:13px;font-weight:600;display:flex;align-items:center;justify-content:center;color:var(--ink)}
 .seg{margin:20px 20px 0;padding:3px;background:var(--fill);border-radius:12px;display:grid;grid-template-columns:1fr 1fr}
 .seg a{height:34px;border-radius:9px;font-size:14px;font-weight:500;color:var(--grey);display:flex;align-items:center;justify-content:center}
@@ -138,8 +137,10 @@ a{color:var(--ink);text-decoration:none}button,select{font:inherit;color:var(--i
 .list{padding:14px 20px 0}
 .row{display:flex;align-items:center;gap:14px;padding:8px 0}
 .tile{width:52px;height:52px;border-radius:12px;background:var(--fill);flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:600;color:var(--soft);object-fit:cover}
-.name{font-size:16px;font-weight:600;letter-spacing:-.01em}.sub{font-size:13px;color:var(--grey);margin-top:2px}.sub b{font-weight:500;color:var(--ink)}
+.name{font-size:16px;font-weight:600;letter-spacing:-.01em}.sub{font-size:13px;color:var(--grey);margin-top:2px}
 .grow{flex-grow:1;min-width:0}
+.faces{display:flex;align-items:center;flex-shrink:0;margin-right:-2px}.face{width:24px;height:24px;border-radius:14px;border:2px solid var(--bg);box-sizing:content-box;font-size:11px;font-weight:600;display:flex;align-items:center;justify-content:center;margin-left:-9px}.face:first-child{margin-left:0}
+.more{font-size:13px;font-weight:500;color:var(--grey);margin-left:5px}
 .dot{width:9px;height:9px;border-radius:5px;background:var(--ink);margin:0 6px}
 .empty{padding:40px 0;text-align:center;font-size:15px;color:var(--grey)}
 .bar{position:fixed;left:0;right:0;bottom:0;background:linear-gradient(transparent,var(--bg) 24px);padding-top:16px}
@@ -241,18 +242,19 @@ def spot(item, city):
     return ", ".join(dict.fromkeys(x for x in (item["area"], item["city"] if city == ALL_PLACES else "") if x))
 
 
+def tick(label):
+    return f'<div class="seal" role="img" aria-label="{e(label)}">{CHECK}</div>'
+
+
 def went(names):
-    """Who has been, in words: "Simone went", "Simone and Maya went", "Simone and 2 others went"."""
+    """Who has been, on the right of a row: nothing, a tick for one friend, then their initials overlapping."""
     names = list(dict.fromkeys(names))
-    if not names:
-        return ""
-    others = f" and {names[1]}" if len(names) == 2 else f" and {len(names) - 1} others" if names[1:] else ""
-    return f"{names[0]}{others} went"
-
-
-def sub(where, news):
-    """The line under a place's name: where it is, then who has been."""
-    return f'<div class="sub">{" · ".join(x for x in (e(where), f"<b>{e(news)}</b>" if news else "") if x)}</div>'
+    label = f'{", ".join(names)} went'
+    if len(names) < 2:
+        return tick(label) if names else ""
+    faces = "".join(f'<span class="face" style="background:{face_color(n)}">{e(n[:1].upper())}</span>' for n in names[:3])
+    more = f'<span class="more">+{len(names) - 3}</span>' if len(names) > 3 else ""
+    return f'<div class="faces" role="img" aria-label="{e(label)}">{faces}{more}</div>'
 
 
 def share_bar(share_url, label="Share this list"):
@@ -270,7 +272,7 @@ def header(u, active, root=None, back=""):
     vouched, received = len(vouched_items(u["phone"])), len(received_items(u["phone"]))
     brand = f'<a class="brand" href="{e(back)}" aria-label="Back to your Vouch chat">{BACK}' if back else '<div class="brand">'
     return f"""<div class="top">{brand}<div class="seal">{CHECK}</div>vouch{'</a>' if back else '</div>'}
-<div class="me"><span><b>{db.verified_count(u["phone"])}</b> verified</span><div class="av">{e((u["name"] or "?")[0].upper())}</div></div></div>
+<div class="av">{e((u["name"] or "?")[0].upper())}</div></div>
 <nav class="seg"><a class="{'on' if active == 'v' else ''}" href="{e(root)}">Vouched · {vouched}</a><a class="{'on' if active == 'r' else ''}" href="{e(root)}/received">Received · {received}</a></nav>"""
 
 
@@ -283,7 +285,7 @@ def vouched_page(u, base_url, city=None, area="", cat="", root=None, back="", fr
     shown = apply_filters(items, city, cat, frm, area)
     rows = ""
     for i in shown:
-        rows += f'<a class="row" href="{e(i["maps"])}"><span>{tile(i)}</span><div class="grow"><div class="name">{e(i["name"])}</div>{sub(spot(i, city), went(i["went"]))}</div></a>'
+        rows += f'<a class="row" href="{e(i["maps"])}"><span>{tile(i)}</span><div class="grow"><div class="name">{e(i["name"])}</div><div class="sub">{e(spot(i, city))}</div></div>{went(i["went"])}</a>'
     if not shown:
         rows = '<div class="empty">Nothing here yet. I’m listening.</div>'
     share_url = base_url + link(f"/l/{u['share_token']}", city="" if city == ALL_PLACES else city, area=area, cat=cat)
@@ -299,9 +301,9 @@ def received_page(u, base_url, city=None, area="", cat="", frm="", root=None, ba
     shown = apply_filters(items, city, cat, frm, area)
     rows = ""
     for i in shown:
-        mark = '<div class="dot" aria-label="New"></div>' if i["status"] == "new" else ""
+        mark = tick("You went") if i["status"] == "went" else ('<div class="dot" role="img" aria-label="New"></div>' if i["status"] == "new" else "")
         where = ", ".join(x for x in (spot(i, city), "" if frm else "from " + i["from"]) if x)
-        rows += f'<a class="row" href="/r/{e(i["rec_id"])}"><span>{tile(i)}</span><div class="grow"><div class="name">{e(i["name"])}</div>{sub(where, "You went" if i["status"] == "went" else "")}</div>{mark}</a>'
+        rows += f'<a class="row" href="/r/{e(i["rec_id"])}"><span>{tile(i)}</span><div class="grow"><div class="name">{e(i["name"])}</div><div class="sub">{e(where)}</div></div>{mark}</a>'
     if not shown:
         rows = '<div class="empty">Nothing yet. Good friends are on it.</div>'
     body = header(u, "r", root, back) + top_html(items, city, area, cat, frm, "From", base) + f'<div class="list">{rows}</div>'
