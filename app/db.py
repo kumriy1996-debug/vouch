@@ -56,6 +56,8 @@ CREATE TABLE IF NOT EXISTS saved_places (  -- My Lists: places people bring from
     rec_id TEXT,                     -- the rec made from it, if they vouched for it from here
     been_at TEXT,                    -- when they said they've been
     source TEXT,                     -- the friend whose list it came from, if any
+    kind TEXT,                       -- one of services.KINDS, '' if Claude isn't sure. NULL: saved before Dec 28, not sorted yet
+    town TEXT,                       -- where it really is, when it's a day trip on a list that's all one city (Reims, on a Paris list)
     created_at TEXT, removed_at TEXT
 );
 CREATE TABLE IF NOT EXISTS shared_lists (  -- what friends may see in My Lists. Nothing here: only the owner sees it.
@@ -88,7 +90,7 @@ def conn():
 def init():
     with closing(conn()) as c, c:
         c.executescript(SCHEMA)
-        for table, cols in (("users", ("share_token", "agreed_at", "email")), ("recs", ("plan", "plan_at")), ("saved_places", ("been_at", "source"))):
+        for table, cols in (("users", ("share_token", "agreed_at", "email")), ("recs", ("plan", "plan_at")), ("saved_places", ("been_at", "source", "kind", "town"))):
             have = {r["name"] for r in c.execute(f"PRAGMA table_info({table})")}
             for col in cols:  # databases made before these columns existed
                 if col not in have:
