@@ -1618,3 +1618,22 @@ def test_lists_from_before_kinds_are_sorted_once(env, monkeypatch):
     assert mine()["Spot 3x"]["kind"] == "Restaurants" and (mine()["Tatte"]["kind"], mine()["Tatte"]["lists"]) == ("Cafes", [])
     assert (mine()["Clicquot Reims"]["city"], mine()["Clicquot Reims"]["town"]) == ("Paris", "Reims")
     assert '"sort": false' in env.client.get(path + "/lists").text
+
+
+def test_every_part_of_a_long_list_knows_its_name(env, monkeypatch):
+    from app import lists, services
+    seen = []
+    monkeypatch.setattr(services, "sort_lines", lambda numbered, before="": seen.append(before) or "")
+    lists.read("Restos\n" + "\n".join(services.EXACT.join((f"Spot {i}", "", "Paris")) for i in range(120)), called="Alex list")
+    assert len(seen) == 3 and all("List: Alex list" in b for b in seen) and sum("List: Restos" in b for b in seen) == 2
+
+
+def test_places_without_a_kind_are_sorted_once_more(env):
+    env.db.x("INSERT INTO saved_places (owner, city, name, lists, kind) VALUES ('app:x','Paris','CoCo','[]','')")
+    env.db.x("PRAGMA user_version=0")
+    env.db.init()
+    kind = lambda: env.db.q1("SELECT kind FROM saved_places")["kind"]
+    assert kind() is None
+    env.db.x("UPDATE saved_places SET kind=''")
+    env.db.init()
+    assert kind() == ""

@@ -155,7 +155,7 @@ number | skip
 
 heading: a line that names the group below it. Put a city in "city", in full, in its usual English spelling (NYC is New York). Put anything else, such as Dinner, Date night or a neighborhood, in "list", in their words, with a capital first letter. "Boston coffee" has both.
 place: one place they'd go. "name" is its name as they wrote it, with the capitals put right and without numbering or symbols. "note" is whatever else they wrote about it, in their words. An address isn't a note: use it only to tell the city. If a line names several places, answer once for each, repeating the number.
-"kind" is one of {", ".join(KINDS)}. Go by the name, the note and what you know of the place. If you aren't sure, leave it empty: a wrong guess is worse than none. Vintage is any shop for vintage or secondhand things; Shops is every other shop.
+"kind" is one of {", ".join(KINDS)}. Go by what you know of the place, its name, the note, and the name of the list or heading it's under: a place on a list called Restos is a restaurant unless you know it's something else. Give the likeliest kind. They use it to filter and can change it. Leave it empty only when nothing at all points to one. Vintage is any shop for vintage or secondhand things; Shops is every other shop.
 "city" only if that same line says which city. Otherwise leave it empty.
 skip: anything that isn't a place or a heading, such as a greeting, a sentence about the list, or a link alone.
 Never add a place, a note or a city that isn't written there."""

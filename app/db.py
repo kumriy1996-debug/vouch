@@ -95,6 +95,9 @@ def init():
             for col in cols:  # databases made before these columns existed
                 if col not in have:
                     c.execute(f"ALTER TABLE {table} ADD COLUMN {col} TEXT")
+        if c.execute("PRAGMA user_version").fetchone()[0] < 1:  # Dec 28: half the kinds were left empty, so those are sorted once more
+            c.execute("UPDATE saved_places SET kind=NULL WHERE kind=''")
+            c.execute("PRAGMA user_version=1")
         for r in c.execute("SELECT phone FROM users WHERE share_token IS NULL").fetchall():
             c.execute("UPDATE users SET share_token=? WHERE phone=?", (secrets.token_urlsafe(9), r["phone"]))
 
