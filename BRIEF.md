@@ -66,7 +66,7 @@ To Riya:
 3. **People's words, not ours.** The recommender's own words ("Ask for Bona. She's my favorite.") are the hero. Vouch's voice is short, calm and confident: "Sent to Alexandra." "Good call." No exclamation marks, no "I found…", no "Great choice!"
 4. **"Vouched" is the brand.** "Riya vouched for…" leads every rec. The check-mark seal is the only logo.
 5. **Real things, not decoration.** Real photos, real names, real neighborhoods. Never invent facts; leave a blank instead. Photos are shown for every row in a list or for none.
-6. **Black, white and grey.** Ink #111111, secondary grey #6E6E73, hairlines #E5E5EA, background #F5F5F7. No accent color, no gradients, no shadows beyond a hairline.
+6. **Black, white and grey.** Ink #111111, secondary grey #6E6E73, hairlines #E5E5EA, background #F5F5F7. In dark mode: black, #1C1C1E cards, #F5F5F7 ink. No accent color, no gradients, no shadows beyond a hairline.
 7. **Typography does the work.** Inter (standing in for Apple's San Francisco), tight letter spacing on headlines, big sizes for what matters, 13–15px grey for everything else.
 8. **No AI tropes.** No sparkles, emoji, purple, glowing cards, mascots, "AI-powered" labels, or summary sentences like "6 restaurants · 9 friends went". The AI is invisible.
 9. **Fast by default, safe on request.** Act first ("Sent"), confirm quietly, fix by replying. No "Are you sure?"
@@ -175,6 +175,7 @@ How Vouch runs in the pilot, on any phone, with no WhatsApp and no sign-up. **No
 - A rec is a real card: photo, who vouched, the name in 22 bold, kind of place and address, then their own words. Once sent it becomes "Sent to Alexandra Zaoui" with the place inside. "Good call." is a card with the verified count.
 - What a friend did is a small line in the middle: "**Alexandra opened your rec** · V&O Salon". One per rec, always the latest.
 - Quick replies are white, full width and equal. The only black button is the main one on the card.
+- **Light or black, whichever the phone is set to** (riya, Dec 27). Same layout and type, only the colors change. Every color is a variable in `THEME` in `app/pages.py`; never write one straight into a rule.
 - Inter everywhere. 15 to read, 13 for small print, 22 for a place, 34 for the city on the recs page.
 - In the chat, a rec without a photo simply has none. Recs made before the Google key was set are looked up once, and only a sure match is used.
 

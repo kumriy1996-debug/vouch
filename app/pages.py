@@ -101,60 +101,67 @@ def cats_of(items):
 
 # ---------------------------------------------------------------- html pieces
 
-CSS = """
-*{box-sizing:border-box}body{margin:0;background:#FFF;color:#111;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%}
-a{color:#111;text-decoration:none}button,select{font:inherit;color:#111;cursor:pointer}
+# Light or black, whichever the phone is set to. Every color on every page comes from here.
+THEME = """
+:root{color-scheme:light dark;--bg:#FFF;--chat:#F5F5F7;--card:#FFF;--inset:#F5F5F7;--field:#F5F5F7;--fill:#F2F2F4;--raised:#FFF;--line:#E5E5EA;--ink:#111;--on-ink:#FFF;--soft:#3A3A3C;--grey:#6E6E73;--face:#E8E4DE}
+@media (prefers-color-scheme:dark){:root{--bg:#000;--chat:#000;--card:#1C1C1E;--inset:#2C2C2E;--field:#1C1C1E;--fill:#2C2C2E;--raised:#48484A;--line:#2C2C2E;--ink:#F5F5F7;--on-ink:#111;--soft:#D1D1D6;--grey:#98989D;--face:#3A3A3C}
+.face,.person span:not(.all){background:#3A3A3C!important}}
+"""
+BAR_COLOR = '<meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme:light)"><meta name="theme-color" content="#000000" media="(prefers-color-scheme:dark)">'
+CSS = THEME + """
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%}
+a{color:var(--ink);text-decoration:none}button,select{font:inherit;color:var(--ink);cursor:pointer}
 .wrap{max-width:430px;margin:0 auto;min-height:100vh;display:flex;flex-direction:column;padding-bottom:110px}
 .top{display:flex;align-items:center;justify-content:space-between;padding:22px 20px 0}
 .brand{display:flex;align-items:center;gap:7px;font-size:16px;font-weight:700;letter-spacing:-.02em}
-.seal{width:22px;height:22px;border-radius:11px;background:#111;display:flex;align-items:center;justify-content:center}
-.me{display:flex;align-items:center;gap:8px;font-size:13px;color:#6E6E73}.me b{color:#111;font-weight:600}
-.av{width:32px;height:32px;border-radius:16px;background:#E8E4DE;font-size:13px;font-weight:600;display:flex;align-items:center;justify-content:center;color:#111}
-.seg{margin:20px 20px 0;padding:3px;background:#F2F2F4;border-radius:12px;display:grid;grid-template-columns:1fr 1fr}
-.seg a{height:34px;border-radius:9px;font-size:14px;font-weight:500;color:#6E6E73;display:flex;align-items:center;justify-content:center}
-.seg a.on{background:#FFF;box-shadow:0 1px 2px rgba(0,0,0,.08);font-weight:600;color:#111}
+.seal{color:var(--on-ink);width:22px;height:22px;border-radius:11px;background:var(--ink);display:flex;align-items:center;justify-content:center}
+.me{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--grey)}.me b{color:var(--ink);font-weight:600}
+.av{width:32px;height:32px;border-radius:16px;background:var(--face);font-size:13px;font-weight:600;display:flex;align-items:center;justify-content:center;color:var(--ink)}
+.seg{margin:20px 20px 0;padding:3px;background:var(--fill);border-radius:12px;display:grid;grid-template-columns:1fr 1fr}
+.seg a{height:34px;border-radius:9px;font-size:14px;font-weight:500;color:var(--grey);display:flex;align-items:center;justify-content:center}
+.seg a.on{background:var(--raised);box-shadow:0 1px 2px rgba(0,0,0,.08);font-weight:600;color:var(--ink)}
 .city{margin:22px 20px 0;padding:0;border:none;background:none;align-self:flex-start;text-align:left;display:inline-flex;align-items:center;gap:8px;font-size:34px;font-weight:700;letter-spacing:-.035em;line-height:1.1}
 .people{display:flex;gap:14px;padding:16px 20px 0;overflow:hidden}
-.person{display:flex;flex-direction:column;align-items:center;gap:5px;width:52px;font-size:12px;font-weight:500;color:#6E6E73}
-.person span{width:44px;height:44px;border-radius:22px;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:600;color:#111}
-.person.on{color:#111;font-weight:600}.person.on span{box-shadow:0 0 0 2px #FFF,0 0 0 4px #111}
+.person{display:flex;flex-direction:column;align-items:center;gap:5px;width:52px;font-size:12px;font-weight:500;color:var(--grey)}
+.person span{width:44px;height:44px;border-radius:22px;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:600;color:var(--ink)}
+.person .all{background:var(--ink);color:var(--on-ink)}.person.on{color:var(--ink);font-weight:600}.person.on span{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--ink)}
 .chips{display:flex;gap:6px;padding:14px 20px 0;flex-wrap:wrap}
-.chip{flex-shrink:0;border:none;height:34px;padding:0 12px;border-radius:17px;background:#F2F2F4;font-size:13px;font-weight:500;display:flex;align-items:center}
-.chip.on{background:#111;color:#FFF;font-weight:600}
+.chip{flex-shrink:0;border:none;height:34px;padding:0 12px;border-radius:17px;background:var(--fill);font-size:13px;font-weight:500;display:flex;align-items:center}
+.chip.on{background:var(--ink);color:var(--on-ink);font-weight:600}
 .chip.icon{width:34px;padding:0;justify-content:center}
 .list{padding:14px 20px 0}
-.row{display:flex;align-items:center;gap:12px;padding:9px 0;border-top:1px solid #EFEFF2}
-.tile{width:46px;height:46px;border-radius:11px;background:#F2F2F4;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:600;color:#3A3A3C;object-fit:cover}
-.name{font-size:16px;font-weight:600;letter-spacing:-.01em}.sub{font-size:13px;color:#6E6E73;margin-top:2px}
+.row{display:flex;align-items:center;gap:12px;padding:9px 0;border-top:1px solid var(--line)}
+.tile{width:46px;height:46px;border-radius:11px;background:var(--fill);flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:600;color:var(--soft);object-fit:cover}
+.name{font-size:16px;font-weight:600;letter-spacing:-.01em}.sub{font-size:13px;color:var(--grey);margin-top:2px}
 .grow{flex-grow:1;min-width:0}
-.faces{display:flex}.face{width:26px;height:26px;border-radius:13px;border:2px solid #FFF;box-sizing:content-box;font-size:11px;font-weight:600;display:flex;align-items:center;justify-content:center;margin-left:-9px}.face:first-child{margin-left:0}
-.more{font-size:13px;font-weight:500;color:#6E6E73;margin-left:6px}
-.dot{width:9px;height:9px;border-radius:5px;background:#111;margin:0 6px}
-.empty{padding:40px 0;text-align:center;font-size:15px;color:#6E6E73}
-.bar{position:fixed;left:0;right:0;bottom:0;background:#FFF;border-top:1px solid #EFEFF2}
+.faces{display:flex}.face{width:26px;height:26px;border-radius:13px;border:2px solid var(--bg);box-sizing:content-box;font-size:11px;font-weight:600;display:flex;align-items:center;justify-content:center;margin-left:-9px}.face:first-child{margin-left:0}
+.more{font-size:13px;font-weight:500;color:var(--grey);margin-left:6px}
+.dot{width:9px;height:9px;border-radius:5px;background:var(--ink);margin:0 6px}
+.empty{padding:40px 0;text-align:center;font-size:15px;color:var(--grey)}
+.bar{position:fixed;left:0;right:0;bottom:0;background:var(--bg);border-top:1px solid var(--line)}
 .bar div{max-width:430px;margin:0 auto;display:flex;gap:10px;padding:14px 20px 30px}
-.btn{flex-grow:1;height:50px;border-radius:25px;border:none;background:#111;color:#FFF;font:600 16px Inter,-apple-system,sans-serif;cursor:pointer}
-.toast{position:fixed;left:50%;bottom:110px;transform:translateX(-50%);width:calc(min(430px,100%) - 40px);background:#111;color:#FFF;border-radius:14px;padding:12px 14px;font-size:14px;font-weight:600;display:none}
-.toast small{display:block;font-weight:400;color:#C7C7CC;font-size:13px;margin-top:2px}
+.btn{flex-grow:1;height:50px;border-radius:25px;border:none;background:var(--ink);color:var(--on-ink);font:600 16px Inter,-apple-system,sans-serif;cursor:pointer}
+.toast{position:fixed;left:50%;bottom:110px;transform:translateX(-50%);width:calc(min(430px,100%) - 40px);background:var(--ink);color:var(--on-ink);border-radius:14px;padding:12px 14px;font-size:14px;font-weight:600;display:none}
+.toast small{display:block;font-weight:400;opacity:.7;font-size:13px;margin-top:2px}
 h1.list-title{margin:28px 20px 0;font-size:34px;font-weight:700;letter-spacing:-.035em;line-height:1.1}
-.by{margin:10px 20px 0;font-size:15px;color:#6E6E73}
-dialog{width:100%;max-width:480px;margin:auto auto 0;border:none;border-radius:32px 32px 0 0;padding:20px 24px calc(env(safe-area-inset-bottom) + 24px);color:#111}
+.by{margin:10px 20px 0;font-size:15px;color:var(--grey)}
+dialog{background:var(--card);width:100%;max-width:480px;margin:auto auto 0;border:none;border-radius:32px 32px 0 0;padding:20px 24px calc(env(safe-area-inset-bottom) + 24px);color:var(--ink)}
 dialog::backdrop{background:rgba(0,0,0,.28)}
 dialog label{display:flex;align-items:center;justify-content:space-between;height:58px;gap:20px}
-dialog select{border:none;background:none;color:#6E6E73;text-align:right;text-align-last:right;direction:rtl;height:44px;min-width:0;max-width:65%;padding:0 18px 0 0;-webkit-appearance:none;appearance:none;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='14' fill='none' stroke='%23A9A9AE' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m1 1 6 6-6 6'/%3E%3C/svg%3E") no-repeat right center}
+dialog select{border:none;background:none;color:var(--grey);text-align:right;text-align-last:right;direction:rtl;height:44px;min-width:0;max-width:65%;padding:0 18px 0 0;-webkit-appearance:none;appearance:none;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='14' fill='none' stroke='%23A9A9AE' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m1 1 6 6-6 6'/%3E%3C/svg%3E") no-repeat right center}
 dialog .btn{width:100%;margin-top:18px}
 """
 
-CHECK = '<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="#FFF" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5 6.5 12 13 4.5"/></svg>'
-CHEVRON = '<svg width="14" height="9" viewBox="0 0 14 9" fill="none" stroke="#111" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m1.5 1.5 5.5 5.5 5.5-5.5"/></svg>'
-BACK = '<svg width="10" height="17" viewBox="0 0 12 20" fill="none" stroke="#111" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2 2 10l8 8"/></svg>'
+CHECK = '<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5 6.5 12 13 4.5"/></svg>'
+CHEVRON = '<svg width="14" height="9" viewBox="0 0 14 9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m1.5 1.5 5.5 5.5 5.5-5.5"/></svg>'
+BACK = '<svg width="10" height="17" viewBox="0 0 12 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2 2 10l8 8"/></svg>'
 SLIDERS = '<svg width="16" height="14" viewBox="0 0 16 14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M1 3h9M13 3h2M1 11h3M7 11h8"/><circle cx="11.5" cy="3" r="1.8"/><circle cx="5.5" cy="11" r="1.8"/></svg>'
 
 
 def page(title, body):
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>{e(title)}</title>
-<meta property="og:title" content="{e(title)}"><meta property="og:site_name" content="Vouch">
+<meta property="og:title" content="{e(title)}"><meta property="og:site_name" content="Vouch">{BAR_COLOR}
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>{CSS}</style></head><body><div class="wrap">{body}</div></body></html>"""
 
@@ -186,10 +193,10 @@ def people_html(items, base, city, area, cat, frm):
     top = sorted(counts, key=lambda n: -counts[n])[:4]
     if frm and frm not in top:  # picked in the filter sheet
         top = top[:3] + [frm]
-    face = lambda n, color, text, label, to: f'<a class="person{" on" if n == frm else ""}" href="{e(to)}"><span style="{color}">{text}</span>{label}</a>'
+    face = lambda n, color, text, label, to: f'<a class="person{" on" if n == frm else ""}" href="{e(to)}"><span{color}>{text}</span>{label}</a>'
     where = dict(city=city, area=area, cat=cat)
-    return '<div class="people">' + face("", "background:#111;color:#FFF", "All", "Everyone", link(base, **where)) + "".join(
-        face(n, f"background:{face_color(n)}", e(n[:1].upper()), e(n), link(base, **where, **{"from": n})) for n in top) + "</div>"
+    return '<div class="people">' + face("", ' class="all"', "All", "Everyone", link(base, **where)) + "".join(
+        face(n, f' style="background:{face_color(n)}"', e(n[:1].upper()), e(n), link(base, **where, **{"from": n})) for n in top) + "</div>"
 
 
 def top_html(items, city, area, cat, frm, person_label, base):
