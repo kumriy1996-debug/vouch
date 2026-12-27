@@ -693,10 +693,11 @@ def draft(r, u, link, newest):
 
 def sent_card(r, u):
     """What a card turns into once you've sent it. Tap Edit until your friend has been."""
-    fix = "" if r["answer"] in db.WENT else f'<a class="quiet" href="/app/u/{e(u["token"])}/rec/{e(r["id"])}">Edit</a>'
+    been = r["answer"] in db.WENT
+    fix = "" if been else f'<a class="quiet" href="/app/u/{e(u["token"])}/rec/{e(r["id"])}">Edit</a>'
     photo = f'<img src="/photo/{e(r["id"])}" alt="">' if r["photo_name"] else ""
     note = r["note"] or details(r)
-    return f'<div class="sent"{hold(r)}><div class="t"><span class="seal s">{CHECK}</span><span>Sent to {e(friend_name(r))}</span>{fix}</div>' \
+    return f'<div class="sent"{hold(r)}><div class="t"><span class="seal s{" visited" if been else ""}">{CHECK}</span><span>Sent to {e(friend_name(r))}</span>{fix}</div>' \
            f'<div class="mini">{photo}<div><b>{e(r["business"])}</b>{f"<span>{e(note)}</span>" if note else ""}</div></div></div>'
 
 
@@ -712,7 +713,7 @@ def status(r):
 def went_card(r, verified):
     """The friend went. The sender is never told "It was fine", only that they went."""
     loved = r["answer"] == "loved"
-    head = f'<span class="seal">{CHECK}</span>' + ("<h2>Good call.</h2>" if loved else "")
+    head = f'<span class="seal visited">{CHECK}</span>' + ("<h2>Good call.</h2>" if loved else "")
     return f'<div class="good"><div class="in">{head}<p>{e(first(friend_name(r)))} went to {e(r["business"])}{" and loved it" if loved else ""}.</p></div>' \
            f'<div class="n"><span>Verified recs<br>Friends who went because of you</span><b>{verified}</b></div></div>'
 

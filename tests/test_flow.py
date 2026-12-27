@@ -1671,3 +1671,17 @@ def test_a_list_has_its_own_name_on_top(env, monkeypatch):
     assert title() == "Sofias list"
     add("Toro", "Restos")
     assert title() == "Boston"  # both lists together
+
+
+def test_marigold_only_where_a_friend_went(env):
+    path = signup(env, "Riya")
+    phone = env.db.user_by_token(path.rsplit("/", 1)[1])["phone"]
+    recs = [env.db.new_rec(sender=phone, recipient="", recipient_name=to, business=place, category="", city="Boston", area="", address="",
+                           maps_url="m", place_id=place, photo_name="", note="", checkin_due="") for to, place in (("Alexandra", "V&O Salon"), ("Maya", "Coppa"))]
+    for rec in recs:
+        env.db.log_event(rec, "shared")
+    colored = lambda page: env.client.get(path + page).text.split("</style>")[-1].count("visited")
+    assert colored("/log") == colored("/recs") == 0  # sent isn't enough
+    for answer in ("fine", "loved"):  # the same for both: the sender is never told it was only fine
+        env.db.x("UPDATE recs SET answer=?, answered_at=? WHERE id=?", (answer, env.db.iso(), recs[0]))
+        assert colored("/log") == 2 and colored("/recs") == 1  # the sent card and the news, and the tick on the recs page
