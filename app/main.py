@@ -7,7 +7,9 @@ import hmac
 import json
 import logging
 import os
+import tempfile
 from contextlib import asynccontextmanager
+from urllib.parse import quote
 
 from fastapi import BackgroundTasks, FastAPI, Form, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
@@ -39,6 +41,10 @@ async def lifespan(app):
 
 async def checkin_loop():
     while True:
+        try:
+            await asyncio.to_thread(db.daily_backup)
+        except Exception:
+            log.exception("backup failed")
         try:
             n = await asyncio.to_thread(bot.send_due_checkins)
             if n:
@@ -173,7 +179,7 @@ def open_rec(rec_id: str, request: Request):
     Recs made in the Vouch app show the rec card instead (the friend got a plain link, not a chat card)."""
     r = db.rec(rec_id)
     if not r:
-        raise HTTPException(404)
+        return HTMLResponse(webapp.gone_page(), status_code=404)
     ua = request.headers.get("user-agent", "")
     viewer = webapp.user(request.cookies.get("vouch", ""))
     is_sender = bool(viewer and viewer["phone"] == r["sender"])  # you checking your own link isn't an open
@@ -233,25 +239,64 @@ def my_received(token: str, city: str = "", cat: str = "", all: str = "", reques
 
 @app.get("/l/{token}", response_class=HTMLResponse)
 def shared_list(token: str, city: str = "", cat: str = ""):
-    u = db.user_by_token(token) or _404()
+    u = db.user_by_share_token(token) or _404()
     return pages.public_list_page(u, city, cat)
 
 
 @app.get("/admin", response_class=HTMLResponse)
 def admin(key: str = ""):
-    if not ADMIN_KEY or key != ADMIN_KEY:
-        raise HTTPException(403, "Add ?key=YOUR_ADMIN_KEY")
-    rows = db.q("SELECT recs.*, u.name AS sender_name FROM recs LEFT JOIN users u ON u.phone=recs.sender ORDER BY created_at DESC")
+    _key_ok(key)
+    rows = db.q("SELECT recs.*, u.name AS sender_name FROM recs LEFT JOIN users u ON u.phone=recs.sender "
+                f"WHERE {db.SENT} ORDER BY recs.created_at DESC")
     n = len(rows)
     opened = sum(1 for r in rows if r["opened_at"])
     went = sum(1 for r in rows if r["answer"] in ("loved", "fine"))
     trs = "".join(
         f"<tr><td>{pages.e(r['created_at'][:16].replace('T', ' '))}</td><td>{pages.e(r['sender_name'])}</td><td>{pages.e(r['recipient_name'])}</td>"
         f"<td>{pages.e(r['business'])}</td><td>{'✓' if r['opened_at'] else ''}</td><td>{pages.e(r['answer'] or '')}</td></tr>" for r in rows)
+    k = pages.e(quote(key))
+    people = "".join(
+        f"<tr><td>{pages.e(u['name'])}</td><td>{pages.e((u['created_at'] or '')[:10])}</td>"
+        f"<td><form method=post action='/admin/new-link?key={k}'><input type=hidden name=phone value='{pages.e(u['phone'])}'>"
+        f"<button>New private link</button></form></td></tr>"
+        for u in db.q("SELECT * FROM users WHERE phone LIKE 'app:%' ORDER BY created_at DESC"))
+    on = lambda ok: "on" if ok else "off"
+    volume = os.environ.get("RAILWAY_VOLUME_MOUNT_PATH", "")
+    safe = bool(volume) and os.path.abspath(db.DATA_DIR).startswith(os.path.abspath(volume))
+    setup = f"Google Maps {on(services.GOOGLE_MAPS_API_KEY)} · Voice notes {on(services.OPENAI_API_KEY)} · Storage " + \
+        ("on a Railway volume" if safe else "not on a Railway volume, so an update can erase it")
     return f"""<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Vouch pilot</title>
 <style>body{{font-family:Inter,-apple-system,sans-serif;margin:24px;color:#111}}table{{border-collapse:collapse;width:100%;font-size:14px}}td,th{{text-align:left;padding:8px;border-bottom:1px solid #eee}}</style>
 <h2>Vouch pilot</h2><p>{n} recs sent · {opened} opened · {went} verified</p>
-<table><tr><th>When (UTC)</th><th>From</th><th>To</th><th>Place</th><th>Opened</th><th>Answer</th></tr>{trs}</table>"""
+<table><tr><th>When (UTC)</th><th>From</th><th>To</th><th>Place</th><th>Opened</th><th>Answer</th></tr>{trs}</table>
+<h2>People</h2><p>If someone loses their link, make a new one and text it to them. Their old link stops working.</p>
+<table><tr><th>Name</th><th>Joined</th><th></th></tr>{people}</table>
+<h2>Setup</h2><p>{setup}</p><p><a href="/admin/backup?key={k}">Download a backup</a></p>"""
+
+
+def _key_ok(key):
+    if not ADMIN_KEY or key != ADMIN_KEY:
+        raise HTTPException(403, "Add ?key=YOUR_ADMIN_KEY")
+
+
+@app.post("/admin/new-link")
+def admin_new_link(key: str = "", phone: str = Form("")):
+    """Someone lost their private link (or it got out): make a new one, and the old one stops working."""
+    _key_ok(key)
+    u = db.user(phone)
+    if not u or not phone.startswith(webapp.APP_PREFIX):
+        raise HTTPException(404)
+    return PlainTextResponse(f"Text this to {u['name']}. Only they should have it.\n\n{PUBLIC_BASE_URL}/app/u/{db.new_token(phone)}")
+
+
+@app.get("/admin/backup")
+def admin_backup(background: BackgroundTasks, key: str = ""):
+    _key_ok(key)
+    fd, path = tempfile.mkstemp(suffix=".db")
+    os.close(fd)
+    db.backup(path)
+    background.add_task(os.remove, path)
+    return FileResponse(path, filename=f"vouch-{db.now():%Y-%m-%d}.db", background=background)
 
 
 @app.post("/admin/run-checkins")
@@ -263,11 +308,6 @@ def run_checkins(key: str = ""):
 
 
 # ---------------------------------------------------------------- test chat (no WhatsApp needed)
-
-def _key_ok(key):
-    if not ADMIN_KEY or key != ADMIN_KEY:
-        raise HTTPException(403, "Add ?key=YOUR_ADMIN_KEY")
-
 
 @app.get("/try", response_class=HTMLResponse)
 def try_page(key: str = ""):
@@ -369,6 +409,29 @@ async def app_say(token: str, request: Request):
 def app_shared(token: str, rec_id: str):
     webapp.mark_shared(_app_user(token), rec_id)
     return {"ok": True}
+
+
+@app.get("/app/u/{token}/rec/{rec_id}", response_class=HTMLResponse)
+def app_edit(token: str, rec_id: str):
+    u = _app_user(token)
+    return webapp.edit_page(u, webapp.editable(u, rec_id) or _404())
+
+
+@app.post("/app/u/{token}/rec/{rec_id}")
+def app_edit_save(token: str, rec_id: str, business: str = Form(""), to: str = Form(""), note: str = Form("")):
+    webapp.edit(webapp.editable(_app_user(token), rec_id) or _404(), business, to, note)
+    return RedirectResponse(f"/app/u/{token}", status_code=303)
+
+
+@app.post("/app/u/{token}/rec/{rec_id}/delete")
+def app_delete(token: str, rec_id: str):
+    webapp.delete(webapp.editable(_app_user(token), rec_id) or _404())
+    return RedirectResponse(f"/app/u/{token}", status_code=303)
+
+
+@app.get("/privacy", response_class=HTMLResponse)
+def privacy():
+    return webapp.privacy_page()
 
 
 @app.get("/app/u/{token}/manifest.json")

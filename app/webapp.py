@@ -7,6 +7,7 @@ can tap "Yes, loved it". You see "Sam opened your rec" and "Good call." in your 
 
 /app                      first visit: your name. Then you're sent to your own secret link:
 /app/u/<token>            your Vouch chat (add this page to your Home Screen)
+/app/u/<token>/rec/<id>   fix or delete a rec, until your friend has been
 /r/<id>                   what your friend sees (for recs made in the app)
 App users are stored with a phone of "app:<random>", so the rest of Vouch (pages, /admin) just works.
 """
@@ -28,6 +29,7 @@ log = logging.getLogger("vouch")
 ASK = "Who’s it for, and what’s the rec?"
 NOT_UNDERSTOOD = "Tell me a place and who it’s for. A voice note works too."
 NO_VOICE = "Voice notes aren’t on yet. Type it for now: the place and who it’s for."
+AGREE = 'By continuing, you agree to <a href="/privacy">how Vouch uses your recs</a>.'
 ANSWER_WORDS = {"loved": "Yes, loved it", "fine": "Yes, it was fine", "not_yet": "Not yet"}
 
 
@@ -38,8 +40,11 @@ def is_app_rec(r):
 # ---------------------------------------------------------------- people
 
 def new_user(name):
+    """Signing up happens under the consent line (AGREE), so we record when."""
     phone = APP_PREFIX + secrets.token_urlsafe(8)
-    return db.touch_user(phone, name.strip()[:40])
+    db.touch_user(phone, name.strip()[:40])
+    db.x("UPDATE users SET agreed_at=? WHERE phone=?", (db.iso(), phone))
+    return db.user(phone)
 
 
 def user(token):
@@ -96,7 +101,30 @@ def mark_shared(u, rec_id):
 
 
 def was_shared(rec_id):
-    return bool(db.q1("SELECT 1 FROM events WHERE rec_id=? AND kind='shared'", (rec_id,)))
+    return bool(db.q1(f"SELECT 1 FROM recs WHERE id=? AND {db.SENT}", (rec_id,)))
+
+
+def editable(u, rec_id):
+    """Your own rec, as long as your friend hasn't been yet."""
+    r = db.rec(rec_id)
+    return r if r and r["sender"] == u["phone"] and r["answer"] not in ("loved", "fine") else None
+
+
+def edit(r, business, to, note):
+    business, to, note = business.strip()[:120], to.strip()[:80], note.strip()[:500]
+    if business and business != r["business"]:
+        p = services.find_place(business)
+        db.x("UPDATE recs SET business=?, category=?, city=?, area=?, address=?, maps_url=?, place_id=?, photo_name=? WHERE id=?",
+             (p["name"], p["category"], p["city"], p["area"], p["address"], p["maps_url"], p["place_id"], p["photo_name"], r["id"]))
+    if to and to != r["recipient_name"]:  # someone else now: back to an unsent card, out of the first person's Received
+        db.x("UPDATE recs SET recipient_name=?, recipient='', opened_at=NULL, answer=NULL, answered_at=NULL WHERE id=?", (to, r["id"]))
+        db.x("DELETE FROM events WHERE rec_id=? AND kind='shared'", (r["id"],))
+    db.x("UPDATE recs SET note=? WHERE id=?", (note, r["id"]))
+
+
+def delete(r):
+    db.x("DELETE FROM recs WHERE id=?", (r["id"],))
+    db.log_event(r["id"], "deleted")
 
 
 def claim(r, token):
@@ -176,6 +204,13 @@ a{color:#111;text-decoration:none}button{font-family:inherit}
 .start p{font-size:17px;color:#6E6E73;margin:12px 0 28px;line-height:1.4}
 .start input{height:50px;border:1px solid #E5E5EA;border-radius:14px;padding:0 16px;font:17px Inter,-apple-system,sans-serif;width:100%;outline:none}
 .start .btn{height:50px;border-radius:25px;font-size:16px}
+.quiet{display:block;width:100%;border:none;background:none;padding:12px 0 0;text-align:center;font-size:13px;font-weight:500;color:#6E6E73;cursor:pointer}
+.sent .quiet{width:auto;padding:0;margin-left:auto}
+.start label{display:block;font-size:13px;color:#6E6E73;margin:0 0 14px}
+.start label input{margin-top:6px;color:#111}
+.start p.agree,.agree{font-size:13px;color:#6E6E73;margin:14px 0 0;text-align:center;line-height:1.4}
+.agree a{text-decoration:underline}
+.start h2{font-size:17px;font-weight:600;margin:20px 0 0}.start h2+p{font-size:15px;margin:6px 0 0}
 .get{align-self:center;font-size:13px;color:#6E6E73;margin:14px 0 4px}
 .get a{color:#111;font-weight:600}
 """
@@ -200,8 +235,33 @@ def start_page(error=""):
     body = f"""<main class="start"><div class="seal">{CHECK}</div>
 <h1>Vouch</h1><p>Tell Vouch where, who it’s for, and why. That’s it.</p>
 <form method="post" action="/app/start"><input name="name" placeholder="Your first name" autocomplete="given-name" required maxlength="40" autofocus>
-<button class="btn">Continue</button></form>{f'<p>{e(error)}</p>' if error else ''}</main>"""
+<button class="btn">Continue</button><p class="agree">{AGREE}</p></form>{f'<p>{e(error)}</p>' if error else ''}</main>"""
     return shell("Vouch", body)
+
+
+def edit_page(u, r):
+    base = f"/app/u/{e(u['token'])}"
+    body = f"""<main class="start"><form method="post" action="{base}/rec/{e(r["id"])}">
+<label>Place<input name="business" value="{e(r["business"])}" maxlength="120" autocomplete="off" required></label>
+<label>Who it’s for<input name="to" value="{e(r["recipient_name"])}" maxlength="80" autocomplete="off" required></label>
+<label>Your words<input name="note" value="{e(r["note"])}" maxlength="500" autocomplete="off"></label>
+<button class="btn">Save</button></form>
+<form method="post" action="{base}/rec/{e(r["id"])}/delete"><button class="quiet">Delete</button></form>
+<a class="quiet" href="{base}">Back</a></main>"""
+    return shell("Edit rec", body)
+
+
+def gone_page():
+    return shell("Vouch", '<main class="start"><p>This rec isn’t here anymore.</p></main>')
+
+
+def privacy_page():
+    body = f"""<main class="start"><div class="seal">{CHECK}</div><h1>Your recs</h1>
+<h2>What Vouch keeps</h2><p>Your first name, what you tell Vouch, the recs you send and receive, when a rec link is opened and on what kind of phone or browser, and whether you went.</p>
+<h2>Who sees it</h2><p>The friend you send a rec to, and you when a friend opens it or goes. If you share a list, anyone with its link sees the places on it. Riya and Alexandra, who run Vouch, can see everything during the pilot.</p>
+<h2>Who helps run it</h2><p>Anthropic reads your message to understand it. Google finds the place. OpenAI turns voice notes into text. Railway stores the data.</p>
+<h2>Leaving</h2><p>Ask Riya or Alexandra and they’ll delete what Vouch has about you.</p></main>"""
+    return shell("How Vouch uses your recs", body)
 
 
 def tile(r, cls="tile"):
@@ -235,13 +295,14 @@ def timeline(u, base_url):
         link = f"{base_url}/r/{r['id']}"
         friend = db.user(r["recipient"]) if r["recipient"] else None
         to = (friend["name"] if friend and friend["name"] else r["recipient_name"]) or "a friend"
+        fix = f'<a class="quiet" href="/app/u/{e(u["token"])}/rec/{e(r["id"])}">Edit</a>'
         if not was_shared(r["id"]):
             share = {"url": link, "text": f"“{r['note']}”" if r["note"] else "", "id": r["id"]}
-            btn = f"<button class=\"btn\" onclick='share({e(json.dumps(share))}, this)'>Send to {e(first(to))}</button>"
+            btn = f"<button class=\"btn\" onclick='share({e(json.dumps(share))}, this)'>Send to {e(first(to))}</button>{fix}"
             items.append((r["created_at"] + "z", rec_card(r, u["name"], btn)))
             continue
         note = f'<div>{e(r["note"])}</div>' if r["note"] else ""
-        items.append((r["created_at"] + "z", f'<div class="sent"><div class="t"><span class="seal s">{CHECK}</span>Sent to {e(to)}</div>'
+        items.append((r["created_at"] + "z", f'<div class="sent"><div class="t"><span class="seal s">{CHECK}</span>Sent to {e(to)}{"" if r["answer"] in ("loved", "fine") else fix}</div>'
                                               f'<div class="mini">{tile(r)}<div><b>{e(r["business"])}</b>{note}</div></div></div>'))
         if r["opened_at"]:
             items.append((r["opened_at"], f'<div class="pill"><b>{e(first(to))} opened your rec</b> · {e(r["business"])}</div>'))
@@ -251,11 +312,13 @@ def timeline(u, base_url):
                 else f'<p>{e(first(to))} went to {e(r["business"])}.</p>'
             items.append((r["answered_at"], f'<div class="good"><div class="in"><span class="seal">{CHECK}</span>{head}</div>'
                                             f'<div class="n"><span>Verified recs<br>Friends who went because of you</span><b>{verified}</b></div></div>'))
-        elif r["answer"] == "not_yet":
+            continue
+        if r["answer"] == "not_yet":
             items.append((r["answered_at"], f'<div class="pill"><b>{e(first(to))} hasn’t been yet</b> · {e(r["business"])}</div>'))
-        elif r["opened_at"] and db.now() - datetime.fromisoformat(r["created_at"]) > CHECKIN_AFTER:
+        ask_at = datetime.fromisoformat(r["answered_at"] or r["created_at"]) + CHECKIN_AFTER  # after "Not yet", wait again
+        if r["opened_at"] and db.now() > ask_at:
             ask = {"url": link, "text": f"Did you make it to {r['business']}?", "id": ""}
-            items.append((db.iso(datetime.fromisoformat(r["created_at"]) + CHECKIN_AFTER), f"<button class=\"ask\" onclick='share({e(json.dumps(ask))}, this)'>Ask {e(first(to))} if they went</button>"))
+            items.append((db.iso(ask_at), f"<button class=\"ask\" onclick='share({e(json.dumps(ask))}, this)'>Ask {e(first(to))} if they went</button>"))
     items.sort(key=lambda i: i[0])
     out, prev = [], None
     for t, h in items:
@@ -329,7 +392,8 @@ def friend_page(r, sender_name, base_url, just_answered="", known=False):
         short = r["business"]
         name = "" if known else '<input class="who" name="name" placeholder="Your first name" autocomplete="given-name" maxlength="40" required>'
         btns = f'<form method="post" action="/r/{e(r["id"])}/went">{name}' + \
-            "".join(f'<button name="a" value="{k}">{v}</button>' for k, v in ANSWER_WORDS.items()) + "</form>"
+            "".join(f'<button name="a" value="{k}">{v}</button>' for k, v in ANSWER_WORDS.items()) + \
+            ("" if known else f'<div class="agree">{AGREE}</div>') + "</form>"
         checkin = f'<div class="checkin"><div class="q">Did you make it to {e(short)}?</div>{btns}</div>'
     desc = r["note"] or details(r)
     og = f'<meta property="og:title" content="{e(who)} vouched for {e(r["business"])}"><meta property="og:description" content="{e(desc)}">' \

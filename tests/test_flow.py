@@ -161,7 +161,8 @@ def test_pages(env):
     alex_token = env.db.user(ALEX)["token"]
     rec_page = env.client.get(f"/me/{alex_token}/received").text
     assert "V&amp;O Salon" in rec_page and 'aria-label="You went"' in rec_page and "Riya" in rec_page
-    public = env.client.get(f"/l/{token}?city=Boston&cat=Hair").text
+    share_token = env.db.user(RIYA)["share_token"]
+    public = env.client.get(f"/l/{share_token}?city=Boston&cat=Hair").text
     assert "Boston hair" in public and "Vouched for by Riya" in public
     assert env.client.get("/admin?key=secret").status_code == 200
     assert env.client.get("/admin?key=nope").status_code == 403
@@ -341,6 +342,8 @@ def test_app_vouched_page_filters_by_friend(env):
     path = c.post("/app/start", data={"name": "Riya"}, follow_redirects=False).headers["location"]
     c.post(path + "/say", data={"text": "Vouch V&O on Newbury to Alexandra Zaoui."})
     c.post(path + "/say", data={"text": "Send Neptune Oyster to Sam."})
+    for r in env.db.q("SELECT id FROM recs"):
+        c.post(f"{path}/shared/{r['id']}")
     page = c.get(path + "/recs").text
     assert "Alexandra" in page and "Sam" in page and "Neptune Oyster" in page
     only_sam = c.get(path + "/recs?from=Sam").text
@@ -366,3 +369,117 @@ def test_app_friend_gives_name_once_then_known(env):
     # next time, Simone's phone is recognised: no name box
     c.cookies.set("vouch", simone["token"])
     assert "Your first name" not in c.get(f"/r/{rec['id']}", headers={"user-agent": "iPhone Safari"}).text
+
+
+def app_user_with_rec(env, shared=True):
+    c = env.client
+    path = c.post("/app/start", data={"name": "Riya"}, follow_redirects=False).headers["location"]
+    c.post(path + "/say", data={"text": "Vouch V&O on Newbury to Alexandra Zaoui."})
+    rec_id = env.db.q1("SELECT id FROM recs")["id"]
+    if shared:
+        c.post(f"{path}/shared/{rec_id}")
+    c.cookies.clear()  # from here on, the friend's phone
+    return c, path, rec_id
+
+
+def test_shared_list_does_not_give_away_the_private_link(env):
+    import re
+    c, path, _ = app_user_with_rec(env)
+    private = path.rsplit("/", 1)[1]
+    public = re.search(r"/l/([\w-]+)", c.get(path + "/recs").text).group(1)
+    assert public != private
+    page = c.get(f"/l/{public}").text
+    assert "V&amp;O Salon" in page and private not in page
+    assert c.get(f"/app/u/{public}").status_code == 404 and c.get(f"/me/{public}").status_code == 404
+    assert c.get(f"/l/{private}").status_code == 404
+
+
+def test_old_database_gets_share_tokens(env):
+    env.db.x("DROP TABLE users")
+    env.db.x("CREATE TABLE users (phone TEXT PRIMARY KEY, name TEXT, token TEXT UNIQUE, created_at TEXT, last_inbound_at TEXT)")
+    env.db.x("INSERT INTO users VALUES ('app:old', 'Riya', 'private', '', '')")
+    env.db.init()
+    first = env.db.user("app:old")["share_token"]
+    env.db.init()
+    assert first and first != "private" and env.db.user("app:old")["share_token"] == first
+
+
+def test_unsent_card_is_not_counted(env):
+    c, path, rec_id = app_user_with_rec(env, shared=False)
+    public = env.db.q1("SELECT share_token FROM users")["share_token"]
+    assert "0 recs sent" in c.get("/admin?key=secret").text
+    assert "V&amp;O" not in c.get(path + "/recs").text and "V&amp;O" not in c.get(f"/l/{public}").text
+    c.get(f"/r/{rec_id}", headers={"user-agent": "iPhone Safari"})  # the friend has it, so it was sent
+    assert "1 recs sent" in c.get("/admin?key=secret").text and "Sent to Alexandra Zaoui" in c.get(path + "/log").text
+
+
+def test_ask_button_returns_after_not_yet(env):
+    c, path, rec_id = app_user_with_rec(env)
+    c.get(f"/r/{rec_id}", headers={"user-agent": "iPhone Safari"})
+    c.post(f"/r/{rec_id}/went", data={"a": "not_yet"})
+    env.db.x("UPDATE recs SET created_at='2026-01-01T00:00:00+00:00'")
+    log = c.get(path + "/log").text
+    assert "hasn’t been yet" in log and "if they went" not in log  # they only just answered
+    env.db.x("UPDATE recs SET answered_at='2026-01-04T00:00:00+00:00'")
+    assert "Ask Alexandra if they went" in c.get(path + "/log").text
+    c.post(f"/r/{rec_id}/went", data={"a": "loved"})
+    log = c.get(path + "/log").text
+    assert "Good call." in log and "if they went" not in log
+
+
+def test_edit_and_delete_a_rec(env):
+    c, path, rec_id = app_user_with_rec(env)
+    url = f"{path}/rec/{rec_id}"
+    assert url in c.get(path + "/log").text and 'value="Alexandra Zaoui"' in c.get(url).text
+    c.post(url, data={"business": "Neptune Oyster", "to": "Sam", "note": "Get the <lobster> roll."})
+    r = env.db.rec(rec_id)
+    assert (r["business"], r["place_id"], r["recipient_name"]) == ("Neptune Oyster", "place-Neptune Oyster", "Sam")
+    assert "Send to Sam" in c.get(path + "/log").text  # a new person: it's a card to send again
+    assert "Get the &lt;lobster&gt; roll." in c.get(f"/r/{rec_id}").text
+    other = c.post("/app/start", data={"name": "Mallory"}, follow_redirects=False).headers["location"]
+    assert c.get(f"{other}/rec/{rec_id}").status_code == 404 and c.post(f"{other}/rec/{rec_id}/delete").status_code == 404
+    c.post(url + "/delete")
+    assert not env.db.rec(rec_id)
+    gone = c.get(f"/r/{rec_id}")
+    assert gone.status_code == 404 and "This rec isn’t here anymore." in gone.text
+
+
+def test_a_verified_rec_cannot_be_changed(env):
+    c, path, rec_id = app_user_with_rec(env)
+    c.post(f"/r/{rec_id}/went", data={"a": "loved"})
+    assert f"/rec/{rec_id}" not in c.get(path + "/log").text
+    assert c.get(f"{path}/rec/{rec_id}").status_code == 404 and c.post(f"{path}/rec/{rec_id}/delete").status_code == 404
+
+
+def test_consent_line_and_privacy_page(env):
+    c, path, rec_id = app_user_with_rec(env)
+    assert "you agree to" in c.get("/app").text and "you agree to" in c.get(f"/r/{rec_id}").text
+    assert env.db.q1("SELECT agreed_at FROM users")["agreed_at"]
+    assert "What Vouch keeps" in c.get("/privacy").text
+
+
+def test_admin_makes_a_new_private_link(env):
+    c, path, _ = app_user_with_rec(env)
+    phone = env.db.q1("SELECT phone FROM users")["phone"]
+    assert c.post("/admin/new-link?key=wrong", data={"phone": phone}).status_code == 403
+    new = c.post("/admin/new-link?key=secret", data={"phone": phone}).text.split("https://vouch.test")[1]
+    assert c.get(path).status_code == 404
+    assert "Sent to Alexandra Zaoui" in c.get(new + "/log").text  # same person, same recs
+
+
+def test_backups(env):
+    import sqlite3
+    c, _, rec_id = app_user_with_rec(env)
+    assert c.get("/admin/backup").status_code == 403
+    copy = os.path.join(tempfile.mkdtemp(), "copy.db")
+    with open(copy, "wb") as f:
+        f.write(c.get("/admin/backup?key=secret").content)
+    assert sqlite3.connect(copy).execute("SELECT id FROM recs").fetchone()[0] == rec_id
+    folder = os.path.join(env.db.DATA_DIR, "backups")
+    os.makedirs(folder)
+    for d in range(1, 20):
+        open(os.path.join(folder, f"vouch-2026-01-{d:02}.db"), "w").close()
+    env.db.daily_backup()
+    kept = sorted(os.listdir(folder))
+    assert len(kept) == 14 and kept[-1] == f"vouch-{env.db.now():%Y-%m-%d}.db"
+    assert "Voice notes off" in c.get("/admin?key=secret").text
