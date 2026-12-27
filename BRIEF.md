@@ -144,6 +144,7 @@ How Vouch runs in the pilot, on any phone, with no WhatsApp and no sign-up. **No
 **Friend** (no account, no name, nothing to install), also a chat
 1. Taps the link: the card from Riya, **Open in Google Maps**, and one reply: "Save". Nobody is asked if or when they'll go (riya, Dec 27: "I don't like the do you think you'll try it thing").
 2. Save: one tap, and it's in their own Vouch, in the chat and in Received. Then, for someone new, a small profile (riya, Dec 27): "I’ve got it. And you are?" First name (filled in from what the sender called them), Email, **Done**, "Not now". The place is kept either way, there's no password, and people already on Vouch never see it. Then their chat, with the Home Screen hint. Email can't sign anyone back in until a domain and an email service are set up, so nothing on screen promises it.
+   If someone else saves the same link, say in a group chat, they get their own copy, and the sender sees them too.
 3. Someone who already uses Vouch has nothing to tap: "I’ve got it. It’s in your Vouch." iPhones open links in Safari, never in a Home Screen app, so the rec is also waiting in their chat there.
 4. When they come back a day or more later, or through the sender's nudge: "Did you make it?" [Loved it] [It was fine] [Not yet]. The three look the same on purpose, so the answers stay honest.
 5. **Vouch for a place** makes them a sender.

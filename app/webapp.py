@@ -390,6 +390,18 @@ def claim(r, token):
         db.x("UPDATE recs SET recipient=? WHERE id=? AND recipient=''", (me["phone"], r["id"]))
 
 
+def passed_on(r, viewer):
+    """Someone else saves a link that was meant for another friend, say in a group chat. They get their own
+    copy from the same sender, so nobody's visit counts as someone else's."""
+    mine = db.q1("SELECT * FROM recs WHERE sender=? AND recipient=? AND business=? AND place_id=?", (r["sender"], viewer["phone"], r["business"], r["place_id"]))
+    if mine:
+        return mine
+    same = {k: r[k] for k in ("sender", "business", "category", "city", "area", "address", "maps_url", "place_id", "photo_name", "note")}
+    rec_id = db.new_rec(**same, recipient=viewer["phone"], recipient_name="", checkin_due="")
+    db.log_event(rec_id, "shared")
+    return db.rec(rec_id)
+
+
 def answer(r, choice, base_url):
     """The friend tapped something on the rec page: when they might go, or how it was."""
     now = db.iso()

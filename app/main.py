@@ -219,10 +219,13 @@ def rec_answer(rec_id: str, request: Request, a: str = Form("")):
     if viewer:
         webapp.claim(r, viewer["token"])
         webapp.agree(viewer)
+        r = db.rec(rec_id)
+        if a == webapp.SAVE and viewer["phone"] not in (r["sender"], r["recipient"]):
+            r = webapp.passed_on(r, viewer)
     if not (viewer and viewer["phone"] == r["sender"]):  # only the friend's answer counts
         webapp.answer(r, a, PUBLIC_BASE_URL)
     sender = db.user(r["sender"])
-    page = HTMLResponse(webapp.friend_page(db.rec(rec_id), sender["name"] if sender else "", PUBLIC_BASE_URL, viewer=viewer, known=True, just_tapped=True))
+    page = HTMLResponse(webapp.friend_page(db.rec(r["id"]), sender["name"] if sender else "", PUBLIC_BASE_URL, viewer=viewer, known=True, just_tapped=True))
     return _remember(page, viewer["token"]) if viewer else page
 
 

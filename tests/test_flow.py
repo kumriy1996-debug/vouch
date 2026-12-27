@@ -642,6 +642,23 @@ def test_saving_takes_one_tap(env):
     assert ASK.replace("Alexandra", "Alex") in c.get(path + "/log").text
 
 
+def test_a_second_person_saving_the_same_link_gets_their_own(env):
+    c, path, rec_id = app_user_with_rec(env)
+    first = tap(c, rec_id, "someday")
+    c.cookies.clear()
+    c.get(f"/r/{rec_id}", headers={"user-agent": "iPhone Safari"})
+    second = c.post(f"/r/{rec_id}/went", data={"a": "someday"})
+    assert "And you are?" in first and "And you are?" in second.text and 'value="Alexandra"' not in second.text
+    a, b = env.db.q("SELECT * FROM recs ORDER BY rowid")
+    assert a["id"] == rec_id and a["recipient"] != b["recipient"] and b["business"] == a["business"] and b["plan"]
+    c.cookies.set("vouch", second.headers["set-cookie"].split("vouch=")[1].split(";")[0])
+    tap(c, rec_id, "someday")
+    assert env.db.q1("SELECT COUNT(*) n FROM recs")["n"] == 2  # not a new one each time
+    c.post(f"/r/{b['id']}/save", data={"name": "Maya", "email": "maya@example.com"})
+    log = c.get(path + "/log").text
+    assert "Alexandra saved it" in log and "Maya saved it" in log
+
+
 def test_fine_stays_private(env):
     c, path, rec_id = app_user_with_rec(env)
     c.get(f"/r/{rec_id}", headers={"user-agent": "iPhone Safari"})
