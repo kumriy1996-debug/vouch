@@ -280,10 +280,16 @@ def signup(env, name):
     return "/app/u/" + u["token"]
 
 
+def test_an_empty_chat_says_what_vouch_is(env):
+    page = env.client.get(signup(env, "Riya")).text
+    assert "Send a friend somewhere you love. I’ll tell you when they love it." in page and ">Recs</a>" in page
+
+
 def test_app_send_by_share_sheet(env):
     """The Home Screen app: tell Vouch, send the card yourself, the friend opens and answers, you see Good call."""
     c = env.client
-    assert "Where do you send everyone?" in c.get("/app").text
+    hello = "Send a friend somewhere you love. I’ll tell you when they love it."
+    assert hello in c.get("/app").text
     r = c.post("/app/start", data={"text": "Vouch V&O on Newbury to Alexandra Zaoui. Tell her to ask for Bona."}, follow_redirects=False)
     assert r.status_code == 303
     path = r.headers["location"]
@@ -294,6 +300,7 @@ def test_app_send_by_share_sheet(env):
     rec = env.db.q1("SELECT * FROM recs")
     assert rec["recipient"] == "" and rec["checkin_due"] == ""
     log = c.get(path + "/log").text
+    assert hello not in log  # the first message replaces it
     assert "Send to Alexandra" in log and "Your first name" in log and "you accept the" in log
     assert not env.sent  # nothing goes out over WhatsApp: Riya sends it herself
 
