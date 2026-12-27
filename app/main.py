@@ -436,9 +436,11 @@ async def app_say(token: str, request: Request):
 
 @app.post("/app/u/{token}/guess")
 def app_guess(token: str, a: str = Form("")):
-    """Their answer to "Did you mean …?" """
+    """Their answer to "Did you mean …?" or "Which …?" """
     u = _app_user(token)
-    if a in ("yes", "no") and webapp.open_guess(u["phone"]):
+    if a not in ("yes", "no"):
+        webapp.pick(u, a)
+    elif "place" in (webapp.open_question(u["phone"]) or {}):
         webapp.handle(u, a.capitalize())
     return RedirectResponse(f"/app/u/{token}", status_code=303)
 

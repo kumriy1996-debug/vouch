@@ -34,11 +34,14 @@ def env(monkeypatch):
     monkeypatch.setattr(services, "hear", lambda audio, t, names=(), places=(): ["Vouch V&O on Newbury to Alexandra Zaoui. Tell her to ask for Bona, she's my favorite."])
     media_store = {}
     monkeypatch.setattr(services, "download_media", lambda url: media_store.get(url, b"audio"))
+    services.real = {"find_place": services.find_place, "find_places": services.find_places}
     monkeypatch.setattr(services, "find_place", lambda business, hint="": {
         "name": "V&O Salon" if "v" in business.lower() else business, "address": "Newbury St, Boston, MA",
         "area": "Back Bay", "city": "Boston", "category": "Hair salon",
         "maps_url": "https://maps.google.com/?cid=123", "place_id": "place-vo" if "v" in business.lower() else "place-" + business,
         "photo_name": "places/vo/photos/1"})
+    monkeypatch.setattr(services, "find_places", lambda business, hint="", near=(): [
+        p for p in [services.find_place(business, hint)] if p["place_id"] and services.same_place(business, p["name"])])
 
     def fake_interpret(text, image_b64=None, image_type=None, known_contacts=(), can_ask=False, **more):
         t = text.lower()
@@ -799,6 +802,94 @@ def test_vouch_asks_when_the_place_does_not_fit(env, monkeypatch):
     env.client.post(path + "/say", data={"text": "Kanish Emporium for Simone"})
     env.client.post(path + "/say", data={"text": "Yes."})  # typing it works too
     assert count() == 3
+
+
+def _google(env, monkeypatch, name, *said):
+    """Someone who has sent a rec in Udaipur types to Vouch, with Google's answers for Potenza and what Claude reads in each message."""
+    from app import services
+    for k, f in services.real.items():
+        monkeypatch.setattr(services, k, f)
+    monkeypatch.setattr(services, "GOOGLE_MAPS_API_KEY", "k")
+    def google(name, spot, city, country, *types):
+        return {"id": f"{name}-{spot}", "displayName": {"text": name}, "formattedAddress": f"{spot}, {city}, {country}", "types": list(types),
+                "addressComponents": [{"longText": spot, "types": ["sublocality_level_1"]}, {"longText": city, "types": ["locality"]}]}
+    italy = google("Potenza", "85100", "Potenza", "Italy", "locality", "political")
+    hauz, vasant = (google("Potenza Wellness", a, "New Delhi", "India", "wellness_center") for a in ("Hauz Khas", "Vasant Vihar"))
+    pizza, gym = google("Potenza Pizza", "Palermo", "Buenos Aires", "Argentina", "restaurant"), google("Zen Gym", "Saket", "New Delhi", "India", "gym")
+    answers = {"Potenza": [italy, pizza], "Potenza India": [hauz, vasant, gym], "Potenza Udaipur": [gym], "Potenza New Delhi": [hauz, vasant],
+               "Potenza Buenos Aires": [pizza], "Potenza Vasant Vihar": [vasant, hauz], "Avos": [italy], "Avos Udaipur": [], "Avos India": []}
+    asked = []
+
+    class Answer:
+        def __init__(self, places): self.places = places
+        def raise_for_status(self): pass
+        def json(self): return {"places": self.places}
+    monkeypatch.setattr(services.httpx, "post", lambda url, json=None, **k: asked.append(json["textQuery"]) or Answer(answers[json["textQuery"]]))
+    told, said = [], list(said)
+    monkeypatch.setattr(services, "interpret", lambda text, **k: told.append(k.get("earlier")) or
+                        {"intent": "send_rec", "business_name": name, "recipient_name": "Simone", "note": "", "location_hint": said.pop(0)})
+    path = signup(env, "Riya")
+    phone = env.db.q1("SELECT phone FROM users ORDER BY created_at DESC, rowid DESC")["phone"]
+    env.db.log_event(env.db.new_rec(sender=phone, recipient="", recipient_name="Simone", business="Ganesh Emporium", category="Store", city="Udaipur",
+                                    area="", address="Old City, Udaipur, India", maps_url="m", place_id="g", photo_name="", note="", checkin_due=""), "shared")
+    say = lambda text: env.client.post(path + "/say", data={"text": text}) and env.client.get(path + "/log").text
+    made = lambda: [(r["business"], r["area"]) for r in env.db.q("SELECT * FROM recs WHERE place_id!='g' ORDER BY rowid")]
+    return path, say, made, told, asked
+
+
+def test_vouch_asks_which_one_when_a_name_fits_more_than_one_place(env, monkeypatch):
+    path, say, made, _, asked = _google(env, monkeypatch, "Potenza", "")
+    log = say("Vouch potenza to Simone")
+    assert "Which Potenza?" in log and made() == []  # no card until it knows
+    assert log.index("Hauz Khas, New Delhi") < log.index("Vasant Vihar, New Delhi") < log.index("Palermo, Buenos Aires") < log.index("Somewhere else")
+    assert "85100" not in log and "Zen Gym" not in log  # the Italian city isn't a rec, and neither is another name
+    assert sorted(asked) == ["Potenza", "Potenza India", "Potenza Udaipur"]  # near what Riya has sent before
+    env.client.post(path + "/guess", data={"a": "Potenza Wellness-Vasant Vihar"})
+    env.client.post(path + "/guess", data={"a": "Potenza Wellness-Vasant Vihar"})  # a double tap makes one card
+    log = env.client.get(path + "/log").text
+    assert made() == [("Potenza Wellness", "Vasant Vihar")] and "Send to Simone" in log and "Somewhere else" not in log
+
+
+def test_the_answer_to_which_one_can_be_typed(env, monkeypatch):
+    path, say, made, told, _ = _google(env, monkeypatch, "Potenza", "", "New Delhi")
+    say("Vouch potenza to Simone")
+    log = say("New Delhi")  # still two of them
+    assert "They said: Vouch potenza to Simone" in told[1] and "Which Potenza?" in told[1]
+    assert log.count("Which Potenza?") == 2 and "Buenos Aires" not in log and made() == []
+    say("Hauz Khas")
+    assert made() == [("Potenza Wellness", "Hauz Khas")] and len(told) == 2
+
+
+def test_somewhere_else_asks_where(env, monkeypatch):
+    path, say, made, told, _ = _google(env, monkeypatch, "Potenza", "", "Buenos Aires")
+    say("Vouch potenza to Simone")
+    env.client.post(path + "/guess", data={"a": "else"})
+    log = env.client.get(path + "/log").text
+    assert "Where is it?" in log and 'class="replies"' not in log
+    say("Buenos Aires")
+    assert "They said: Vouch potenza to Simone" in told[1] and made() == [("Potenza Pizza", "Palermo")]
+
+
+def test_one_place_with_that_name_there_needs_no_question(env, monkeypatch):
+    _, say, made, _, _ = _google(env, monkeypatch, "Potenza", "Buenos Aires", "Vasant Vihar")
+    assert "Which" not in say("Vouch potenza in Buenos Aires to Simone")
+    assert "Which" not in say("Vouch potenza in Vasant Vihar to Simone")
+    assert made() == [("Potenza Pizza", "Palermo"), ("Potenza Wellness", "Vasant Vihar")]
+
+
+def test_vouch_asks_where_a_place_is_when_it_cannot_find_it(env, monkeypatch):
+    _, say, made, _, _ = _google(env, monkeypatch, "Avos", "")
+    assert "Where is Avos?" in say("Vouch avos to Simone") and made() == []
+
+
+def test_a_place_changed_in_edit_is_asked_about_too(env, monkeypatch):
+    path, say, made, _, _ = _google(env, monkeypatch, "Potenza", "Buenos Aires")
+    say("Vouch potenza in Buenos Aires to Simone")
+    rec = env.db.q1("SELECT id FROM recs WHERE place_id!='g'")["id"]
+    env.client.post(f"{path}/rec/{rec}", data={"business": "Potenza, New Delhi", "to": "Simone", "note": "Ask for the sauna."})
+    assert "Which Potenza?" in env.client.get(path + "/log").text and made() == [("Potenza Pizza", "Palermo")]
+    env.client.post(path + "/guess", data={"a": "Potenza Wellness-Hauz Khas"})
+    assert made() == [("Potenza Wellness", "Hauz Khas")] and env.db.rec(rec)["note"] == "Ask for the sauna."
 
 
 def test_a_silent_note_and_a_guess_vouch_is_unsure_of(env, monkeypatch):

@@ -42,6 +42,7 @@ AGREE = 'By continuing, you accept the <a href="/privacy">privacy policy</a>.'
 LISTENING = "•••"  # in your bubble, until your words are there
 NOT_HEARD = "I didn’t hear anything. Try again, a little closer."
 SAY_AGAIN = "Tell me again, or type it."
+ELSEWHERE = "Somewhere else"
 NONE_YET = "None of your friends have sent you one yet."
 PLANS = {"yes": "I’ll try it", "someday": "Save for later", "week": "This week", "month": "This month"}
 FIRST = {k: PLANS[k] for k in ("yes", "someday")}  # nobody has to turn a friend down: not answering is the no
@@ -115,18 +116,26 @@ def handle(u, text, readings=(), message=None):
         return
     if message is None:
         message = db.log_message(phone, "in", text)
-    guess = open_guess(phone)
-    if guess:
-        db.clear_pending(phone)
-        short = re.sub(r"[^a-z ]", "", text.lower()).strip()
-        if short in ("yes", "yes please", "yeah", "yep", "yup", "ya", "correct", "thats right", "right"):
-            return add_rec(phone, **guess)
-        if short in ("no", "nope", "nah"):
-            return db.log_message(phone, "out", SAY_AGAIN)
-    # If Vouch just asked a question ("Who's it for?"), read the answer together with what came before.
-    last = db.q("SELECT direction, text, created_at FROM messages WHERE phone=? ORDER BY id DESC LIMIT 3", (phone,))
+    asked = open_question(phone)
+    db.clear_pending(phone)
     earlier = ""
-    if len(last) == 3 and last[1]["direction"] == "out" and last[1]["text"].rstrip().endswith("?") and last[2]["direction"] == "in" \
+    if asked and "options" in asked:  # "Which Potenza?"
+        pick = named(asked["options"], text)
+        if pick:
+            if readings:
+                show_words(message, text)
+            return use_place(phone, pick, asked)
+        earlier = f"They said: {asked['said']}\nVouch asked: {asked['question']}"
+    elif asked:  # "Did you mean …?"
+        short = re.sub(r"[^a-z ]", "", text.lower()).strip()
+        yes = short in ("yes", "yes please", "yeah", "yep", "yup", "ya", "correct", "thats right", "right")
+        if yes or short in ("no", "nope", "nah"):
+            if readings:
+                show_words(message, text)
+            return use_place(phone, asked["place"], asked) if yes else db.log_message(phone, "out", SAY_AGAIN)
+    # If Vouch just asked something else ("Who's it for?"), read the answer together with what came before.
+    last = db.q("SELECT direction, text, created_at FROM messages WHERE phone=? ORDER BY id DESC LIMIT 3", (phone,))
+    if not earlier and len(last) == 3 and last[1]["direction"] == "out" and last[1]["text"].rstrip().endswith("?") and last[2]["direction"] == "in" \
             and db.now() - datetime.fromisoformat(last[1]["created_at"]) < timedelta(minutes=15):
         earlier = f"They said: {last[2]['text']}\nVouch asked: {last[1]['text']}"
     more = {"readings": readings, "known_contacts": friends_of(phone), "known_places": places_of(phone)} if readings else {}
@@ -147,15 +156,85 @@ def handle(u, text, readings=(), message=None):
     to = intent["recipient_name"].strip()
     if to.lower() in ("me", "myself"):
         to = u["name"] or "you"
-    where = intent.get("location_hint", "")
-    place = services.find_place(intent["business_name"], where)
-    found = bool(place["place_id"])
-    fits = services.same_place(intent["business_name"], place["name"]) and services.right_area(where, place)
-    if (found and not fits) or (readings and (intent.get("unsure") or not found)):
-        db.set_pending(phone, "app_guess", json.dumps({"place": place, "to": to, "note": intent.get("note", "")}))
-        spot = place["city"] or place["area"]
-        return db.log_message(phone, "out", f"Did you mean {place['name']}{f' in {spot}' if spot else ''}, for {to}?")
-    add_rec(phone, place, to, intent.get("note", ""))
+    business = intent["business_name"].strip()
+    rec = asked.get("rec") if asked and services.same_place(asked["business"], business) else None  # still fixing that card
+    said = asked["said"] if rec or (earlier and asked) else (intent.get("said") or text)
+    choose_place(phone, business, intent.get("location_hint", ""), {"to": to, "note": intent.get("note", ""), "rec": rec, "said": said},
+                 spoken=bool(readings), unsure=bool(readings and intent.get("unsure")))
+
+
+def choose_place(phone, business, where, about, spoken=False, unsure=False):
+    """Makes the card only when there's one place it can be. Otherwise Vouch asks, and the card waits for the answer.
+    about: who it's for and their words, or the rec being edited."""
+    def ask(question, **more):
+        db.set_pending(phone, "app_guess", json.dumps({**about, "business": business, "question": question, **more}))
+        db.log_message(phone, "out", question)
+
+    places = services.find_places(business, where, near=() if where else near(phone))
+    if places:
+        here = [p for p in places if services.right_area(where, p)]
+        exact = [p for p in here if services.same_name(business, p["name"])] if where else []
+        known = {r["place_id"] for r in db.q(f"SELECT place_id FROM recs WHERE sender=? AND {db.SENT}", (phone,))}
+        before = [p for p in here if p["place_id"] in known]
+        fits = next((ps for ps in (here, exact, before) if len(ps) == 1), None)
+        if fits and not unsure:
+            return use_place(phone, fits[0], about)
+        if len(places) > 1 and not fits:
+            return ask(f"Which {business[:1].upper() + business[1:]}?", options=(here or places)[:3])
+        place = (fits or places)[0]
+    else:
+        place = services.find_place(business, where)  # another name, or not on Google
+        if places is not None and not place["place_id"] and not where:
+            return ask(f"Where is {business[:1].upper() + business[1:]}?", options=[])
+        if not place["place_id"] and not spoken:
+            return use_place(phone, place, about)
+    spot = place["city"] or place["area"]
+    ask(f"Did you mean {place['name']}{f' in {spot}' if spot else ''}, for {about['to']}?", place=place)
+
+
+def use_place(phone, place, about):
+    if about.get("rec"):
+        if editable({"phone": phone}, about["rec"]):
+            set_place(about["rec"], place)
+    else:
+        add_rec(phone, place, about["to"], about["note"])
+
+
+def near(phone):
+    """Where this person's recs are: the latest city, then the latest two countries."""
+    rows = db.q(f"SELECT city, address FROM recs WHERE sender=? AND {db.SENT} ORDER BY created_at DESC LIMIT 40", (phone,))
+    countries = list(dict.fromkeys(r["address"].split(",")[-1].strip() for r in rows if r["address"]))
+    return list(dict.fromkeys([r["city"] for r in rows if r["city"]][:1] + countries[:2]))
+
+
+def spot(p, options=()):
+    """Tells two places apart: the neighborhood and city, or the full address if that's not enough."""
+    short = lambda o: ", ".join(dict.fromkeys(x for x in (o["area"], o["city"]) if x)) or o["address"]
+    twin = any(o is not p and (o["name"], short(o)) == (p["name"], short(p)) for o in options)
+    return p["address"] if twin else short(p)
+
+
+def named(options, text):
+    """The one option they typed, by name or by where it is."""
+    words = lambda t: set(re.findall(r"\w+", services._plain(t))) - {"the", "in", "one", "at", "on"}
+    hits = [p for p in options if words(text) and words(text) <= words(f"{p['name']} {p['area']} {p['city']} {p['address']}")]
+    return hits[0] if len(hits) == 1 else None
+
+
+def pick(u, place_id):
+    """They tapped one of the places under "Which …?", or "Somewhere else"."""
+    asked = open_question(u["phone"])
+    if not asked or not asked.get("options"):
+        return
+    if place_id == "else":
+        db.log_message(u["phone"], "in", ELSEWHERE)
+        db.log_message(u["phone"], "out", "Where is it?")
+        return db.set_pending(u["phone"], "app_guess", json.dumps({**asked, "options": [], "question": f"Where is {asked['business']}?"}))
+    place = next((p for p in asked["options"] if p["place_id"] == place_id), None)
+    if place:
+        db.log_message(u["phone"], "in", f"{place['name']}, {spot(place, asked['options'])}")
+        db.clear_pending(u["phone"])
+        use_place(u["phone"], place, asked)
 
 
 def show_words(message, words):
@@ -169,10 +248,16 @@ def add_rec(phone, place, to, note):
                photo_name=place["photo_name"], note=note, checkin_due="")
 
 
-def open_guess(phone):
-    """The rec behind a "Did you mean …?" they haven't answered yet."""
+def set_place(rec_id, p):
+    db.x("UPDATE recs SET business=?, category=?, city=?, area=?, address=?, maps_url=?, place_id=?, photo_name=? WHERE id=?",
+         (p["name"], p["category"], p["city"], p["area"], p["address"], p["maps_url"], p["place_id"], p["photo_name"], rec_id))
+
+
+def open_question(phone):
+    """What's behind a "Which …?" or "Did you mean …?" they haven't answered yet."""
     p = db.get_pending(phone)
-    return json.loads(p["data"]) if p and p["kind"] == "app_guess" else None
+    q = json.loads(p["data"]) if p and p["kind"] == "app_guess" else None
+    return {"business": q["place"]["name"], "said": "", **q} if q and "place" in q else q
 
 
 def friends_of(phone):
@@ -212,8 +297,7 @@ def fill_in_old_places():
         p = services.find_place(r["business"], r["area"] or "", sure=True)
         db.log_event(r["id"], "looked_up")
         if p["place_id"]:
-            db.x("UPDATE recs SET business=?, category=?, city=?, area=?, address=?, maps_url=?, place_id=?, photo_name=? WHERE id=?",
-                 (p["name"], p["category"], p["city"], p["area"], p["address"], p["maps_url"], p["place_id"], p["photo_name"], r["id"]))
+            set_place(r["id"], p)
 
 
 def handle_voice(u, audio, content_type):
@@ -252,15 +336,15 @@ def editable(u, rec_id):
 
 def edit(r, business, to, note):
     business, to, note = business.strip()[:120], to.strip()[:80], note.strip()[:500]
-    if business and business != r["business"]:
-        p = services.find_place(business)
-        db.x("UPDATE recs SET business=?, category=?, city=?, area=?, address=?, maps_url=?, place_id=?, photo_name=? WHERE id=?",
-             (p["name"], p["category"], p["city"], p["area"], p["address"], p["maps_url"], p["place_id"], p["photo_name"], r["id"]))
     if to and to != r["recipient_name"]:  # someone else now: back to an unsent card, out of the first person's Received
         db.x("UPDATE recs SET recipient_name=?, recipient='', opened_at=NULL, answer=NULL, answered_at=NULL, "
              "plan=NULL, plan_at=NULL WHERE id=?", (to, r["id"]))
         db.x("DELETE FROM events WHERE rec_id=? AND kind IN ('shared','nudged')", (r["id"],))
     db.x("UPDATE recs SET note=? WHERE id=?", (note, r["id"]))
+    if business and business != r["business"]:  # last, since Vouch may have to ask which one
+        name, _, where = business.partition(",")  # "Potenza, New Delhi"
+        to = to or r["recipient_name"]
+        choose_place(r["sender"], name.strip(), where.strip(), {"to": to, "note": note, "rec": r["id"], "said": f"{business} for {to}"})
 
 
 def delete(r):
@@ -390,7 +474,8 @@ h2{margin:0;font-size:22px;font-weight:var(--title);letter-spacing:-.02em;line-h
 .good .in{padding:16px 16px 14px}.good h2{margin-top:14px}.good p{margin-top:4px;color:var(--soft)}
 .good .n{display:flex;align-items:center;justify-content:space-between;border-top:1px solid var(--line);margin:0 16px;padding:12px 0 14px;font-size:12px;line-height:1.5;color:var(--grey)}.good .n b{font-size:24px;font-weight:var(--title);color:var(--ink)}
 .replies{align-self:flex-start;width:78%;max-width:320px;display:flex;flex-direction:column;gap:6px}
-.reply{width:100%;height:46px;background:var(--card);border:none;border-radius:23px;font-weight:600}
+.reply{width:100%;min-height:46px;padding:8px 16px;background:var(--card);border:none;border-radius:23px;font-weight:600}
+.reply small{display:block;margin-top:1px;font-size:13px;font-weight:400;color:var(--grey)}
 .mail{align-self:flex-start;width:78%;max-width:320px;display:flex;gap:12px;align-items:center}.mail button{border:none;background:none;padding:0;font-weight:600}
 .foot{padding:8px 16px calc(env(safe-area-inset-bottom) + 12px);flex-shrink:0}
 .kb .foot{padding-bottom:10px}.kb .hint{display:none}
@@ -613,7 +698,11 @@ def timeline(u, base_url):
             out.append(f'<div class="when" data-ts="{e(when)}"></div>')
         before = when
         out.append(html)
-    if open_guess(phone):
+    asked = open_question(phone)
+    if asked and asked.get("options"):
+        out.append(replies(f"/app/u/{u['token']}/guess", {
+            **{e(p["place_id"]): f"{e(p['name'])}<small>{e(spot(p, asked['options']))}</small>" for p in asked["options"]}, "else": ELSEWHERE}))
+    elif asked and "place" in asked:
         out.append(replies(f"/app/u/{u['token']}/guess", {"yes": "Yes", "no": "No"}))
     if len(recs) == 1 and not unsent and services.email_on() and not u["email"]:
         out.append(f'<div class="vo">Want me to write when {e(first(friend_name(recs[0])))} goes?</div><form class="mail" method="post" action="/app/u/{e(u["token"])}/email">'

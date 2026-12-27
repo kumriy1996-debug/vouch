@@ -157,55 +157,88 @@ def same_place(asked, found):
     return bool(telling) and (telling <= words(found) or joined(asked) in joined(found))
 
 
+def same_name(asked, found):
+    """The name exactly, give or take capitals, accents and spaces."""
+    return re.sub(r"\W", "", _plain(asked)) == re.sub(r"\W", "", _plain(found))
+
+
 def right_area(hint, place):
     """Is it where they said? One word in common is enough, since people and Google name places differently."""
-    words = set(re.findall(r"\w+", _plain(hint))) - {"the", "in", "on", "near", "street", "st", "road", "rd", "avenue", "ave"}
+    words = set(re.findall(r"\w+", _plain(hint))) - {"the", "in", "on", "near", "new", "street", "st", "road", "rd", "avenue", "ave"}
     return not words or bool(words & set(re.findall(r"\w+", _plain(" ".join(place[k] for k in ("name", "address", "area", "city"))))))
 
 
+GEOGRAPHY = {"political", "locality", "postal_code", "postal_town", "route", "colloquial_area", "plus_code"}  # a city or a street isn't a rec
+
+
+def _search(query):
+    """The real places Google finds for these words, best first. Cities, regions and streets don't count."""
+    r = httpx.post(
+        "https://places.googleapis.com/v1/places:searchText",
+        headers={"X-Goog-Api-Key": GOOGLE_MAPS_API_KEY,
+                 "X-Goog-FieldMask": "places.id,places.displayName,places.formattedAddress,places.googleMapsUri,places.types,"
+                                     "places.primaryTypeDisplayName,places.addressComponents,places.photos"},
+        json={"textQuery": query, "maxResultCount": 10}, timeout=15,
+    )
+    r.raise_for_status()
+    return [_place(p) for p in r.json().get("places") or [] if not GEOGRAPHY & set(p.get("types") or [])]
+
+
+def _place(p):
+    comps = {t: c.get("shortText") or c.get("longText") for c in p.get("addressComponents", []) for t in c.get("types", [])}
+    name = (p.get("displayName") or {}).get("text", "")
+    return {
+        "name": name,
+        "address": p.get("formattedAddress", ""),
+        "area": comps.get("neighborhood") or comps.get("sublocality_level_1") or comps.get("sublocality") or comps.get("route") or "",
+        "city": comps.get("locality") or comps.get("postal_town") or "",
+        "category": (p.get("primaryTypeDisplayName") or {}).get("text", ""),
+        "maps_url": p.get("googleMapsUri") or maps_search(name),
+        "place_id": p.get("id", ""),
+        "photo_name": (p.get("photos") or [{}])[0].get("name", ""),
+    }
+
+
+def maps_search(query):
+    return "https://www.google.com/maps/search/?api=1&query=" + quote_plus(query)
+
+
 def find_place(business, location_hint="", sure=False):
-    """Returns name, address, area, city, category, Google Maps link and a photo reference.
+    """Google's best match: name, address, area, city, category, Google Maps link and a photo reference.
     Without a Google key it falls back to a Maps search link, which still works for the friend.
     With sure=True (nobody is there to check the card) it also falls back unless the name matches, and,
     when we don't know where it is, unless it's the only place with that name."""
     query = f"{business} {location_hint}".strip()
     fallback = {"name": business, "address": "", "area": location_hint, "city": "", "category": "",
-                "maps_url": "https://www.google.com/maps/search/?api=1&query=" + quote_plus(query),
-                "place_id": "", "photo_name": ""}
+                "maps_url": maps_search(query), "place_id": "", "photo_name": ""}
     if not GOOGLE_MAPS_API_KEY:
         return fallback
     try:
-        r = httpx.post(
-            "https://places.googleapis.com/v1/places:searchText",
-            headers={"X-Goog-Api-Key": GOOGLE_MAPS_API_KEY,
-                     "X-Goog-FieldMask": "places.id,places.displayName,places.formattedAddress,places.googleMapsUri,"
-                                         "places.primaryTypeDisplayName,places.addressComponents,places.photos"},
-            json={"textQuery": query, "maxResultCount": 5 if sure else 1}, timeout=15,
-        )
-        r.raise_for_status()
-        places = r.json().get("places") or []
-        if sure:
-            places = [p for p in places if same_place(business, (p.get("displayName") or {}).get("text", ""))]
-            if len(places) > 1 and not location_hint:
-                return fallback
-        if not places:
-            return fallback
-        p = places[0]
-        comps = {t: c.get("shortText") or c.get("longText") for c in p.get("addressComponents", []) for t in c.get("types", [])}
-        area = comps.get("neighborhood") or comps.get("sublocality_level_1") or comps.get("sublocality") or comps.get("route") or ""
-        return {
-            "name": (p.get("displayName") or {}).get("text") or business,
-            "address": p.get("formattedAddress", ""),
-            "area": area,
-            "city": comps.get("locality") or comps.get("postal_town") or "",
-            "category": (p.get("primaryTypeDisplayName") or {}).get("text", ""),
-            "maps_url": p.get("googleMapsUri") or fallback["maps_url"],
-            "place_id": p.get("id", ""),
-            "photo_name": (p.get("photos") or [{}])[0].get("name", ""),
-        }
+        places = _search(query)
     except Exception:
         log.exception("Places lookup failed for %r", query)
         return fallback
+    if sure:
+        places = [p for p in places if same_place(business, p["name"])]
+        if len(places) > 1 and not location_hint:
+            return fallback
+    return places[0] if places else fallback
+
+
+def find_places(business, location_hint="", near=()):
+    """Every place with that name, or None if we couldn't look. If they didn't say where, places in
+    near (cities and countries they've sent recs in) come first."""
+    if not GOOGLE_MAPS_API_KEY:
+        return None
+    queries = [f"{business} {location_hint}"] if location_hint else [*(f"{business} {n}" for n in near), business]
+    try:
+        with ThreadPoolExecutor(len(queries)) as pool:
+            found = [p for places in pool.map(_search, queries) for p in places]
+    except Exception:
+        log.exception("Places lookup failed for %r", queries)
+        return None
+    once = {(p["name"], p["address"]): p for p in reversed(found)}  # reversed twice: the first of each stays, in order
+    return [p for p in reversed(once.values()) if same_place(business, p["name"])]
 
 
 def photo_url(photo_name, width=800):
