@@ -1398,7 +1398,8 @@ def test_a_list_can_be_named_and_added_inside_a_city(env, monkeypatch):
     assert add("Tatte", called="Sunday mornings", city="Boston")["city"] == "Boston"
     assert (mine()["Tatte"]["city"], mine()["Tatte"]["lists"]) == ("Boston", ["Sunday mornings"])
     add("Dinner\nThe Hawthorne", called="Boston favorites")  # their own heading, and the city from the name
-    assert (mine()["The Hawthorne"]["city"], mine()["The Hawthorne"]["lists"]) == ("Boston", ["Dinner"])
+    assert (mine()["The Hawthorne"]["city"], mine()["The Hawthorne"]["lists"]) == ("Boston", ["Dinner", "Boston favorites"])
+    assert "<small>Dinner, " in env.client.get(path + "/lists").text
 
 
 def _sofia(env, monkeypatch):
@@ -1524,3 +1525,24 @@ def test_a_google_maps_place_keeps_its_exact_name_and_note(env, monkeypatch):
     assert paste("https://maps.app.goo.gl/list")["done"] == "Added 1 place"  # the two are put right, not added again
     assert {n: (p["city"], p["note"]) for n, p in mine().items()} == {
         "DokiDoki Marbeuf - Finest Handroll Bar": ("Paris", ""), "Le Grand Café": ("Paris", ""), "Septime": ("Paris", "book early")}
+
+
+def test_a_name_given_to_a_google_maps_list_shows_up(env, monkeypatch):
+    path, paste, mine = _lists(env, monkeypatch, {"Restos": ["heading | Paris | Restos"]})
+    _google_list(monkeypatch, [[None, [None, None, "", None, "Paris"], "Clamato", None]])
+    link = "https://maps.app.goo.gl/list"
+    paste(link)
+    assert mine()["Clamato"]["lists"] == ["Restos"]
+    r = env.client.post(path + "/lists/paste", data={"text": link, "called": "Paris Restos (Alex list)"}).json()
+    assert r["done"] == "Already in My Lists" and mine()["Clamato"]["lists"] == ["Paris Restos (Alex list)"]  # theirs, not Google's
+    assert "<small>Paris Restos (Alex list)</small>" in env.client.get(path + "/lists").text
+    assert 'data-list="Paris Restos (Alex list)"' in env.client.get(path + "/lists?city=Paris").text
+
+
+def test_friends_do_not_look_like_cities(env, monkeypatch):
+    path, _, mine = _lists(env, monkeypatch)
+    _friend_vouches(env, path, "Oleana", "Boston")
+    page = env.client.get(path + "/lists").text
+    assert '<a class="pal"' in page and "<span>Simone<small>Boston</small></span>" in page
+    of = page.split("?of=")[1].split('"')[0]
+    assert "Save all" not in env.client.get(path + f"/lists?of={of}").text  # there's only one
