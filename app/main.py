@@ -538,9 +538,9 @@ def app_delete(token: str, rec_id: str):
 # My Lists
 
 @app.get("/app/u/{token}/lists", response_class=HTMLResponse)
-def app_lists(token: str, city: str = "", of: int = 0):
+def app_lists(token: str, city: str = "", of: int = 0, list: str = ""):
     u = _app_user(token)
-    page = lists.friend_page(u, of, city) if of else lists.lists_page(u, city)
+    page = lists.friend_page(u, of, city, list) if of else lists.lists_page(u, city, list)
     return HTMLResponse(page) if page else RedirectResponse(f"/app/u/{token}/lists", status_code=302)
 
 
@@ -556,8 +556,8 @@ def app_lists_cities(token: str, q: str = ""):
 
 
 @app.get("/app/u/{token}/lists/ask", response_class=HTMLResponse)
-def app_lists_ask(token: str, q: str = "", city: str = "", of: int = 0):
-    return lists.asked(_app_user(token), q, city, of)
+def app_lists_ask(token: str, q: str = "", city: str = "", of: int = 0, list: str = ""):
+    return lists.asked(_app_user(token), q, city, of, list)
 
 
 @app.post("/app/u/{token}/lists/paste")
@@ -575,6 +575,22 @@ def app_lists_share(token: str, city: str = Form(""), list: str = Form(""), yes:
 def app_lists_save(token: str, ids: str = Form("")):
     batch, n = lists.save(_app_user(token)["phone"], set(ids.split()))
     return {"batch": batch, "n": n}
+
+
+@app.post("/app/u/{token}/lists/sort")
+def app_lists_sort(token: str):
+    return {"n": lists.sort_old(_app_user(token)["phone"])}
+
+
+@app.post("/app/u/{token}/lists/delete")
+def app_lists_delete(token: str, city: str = Form(""), list: str = Form("")):
+    return lists.delete(_app_user(token)["phone"], city, list)
+
+
+@app.post("/app/u/{token}/lists/restore")
+def app_lists_restore(token: str, city: str = Form(""), list: str = Form(""), ids: str = Form(""), shared: str = Form("")):
+    lists.restore(_app_user(token)["phone"], city, list, ids.split(), bool(shared))
+    return {"ok": True}
 
 
 @app.post("/app/u/{token}/lists/undo")
@@ -596,6 +612,8 @@ def app_lists_place(token: str, place_id: int, what: str, to: str = Form(""), ci
         raise HTTPException(404)
     if what == "move":
         lists.move(u["phone"], place_id, to)
+    elif what == "kind":
+        lists.set_kind(u["phone"], place_id, to)
     elif what == "city":
         city = lists.set_city(u["phone"], city, place_id)
     elif what == "been":

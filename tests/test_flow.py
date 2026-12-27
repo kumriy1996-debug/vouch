@@ -1173,9 +1173,9 @@ def test_a_pasted_list_is_sorted_by_its_own_headings_then_by_kind(env, monkeypat
     got = {n: (p["city"], p["lists"], p["note"]) for n, p in mine().items()}
     assert got["Neptune Oyster"] == ("Boston", ["Dinner"], "go early, sit at the bar")
     assert got["The Hawthorne"] == ("Boston", ["Dinner"], "")  # their heading wins over Claude's kind
-    assert got["Tatte"] == ("Boston", ["Coffee"], "")
+    assert got["Tatte"] == ("Boston", [], "") and mine()["Tatte"]["kind"] == "Cafes"  # "Coffee" is a kind, not a list
     assert got["Lucali"] == ("New York", [], "no reservations")  # a new city starts over, and "Pizza" isn't a kind Claude may use
-    assert got["Via Carota"] == ("New York", ["Restaurants"], "")  # a note they never wrote is dropped
+    assert got["Via Carota"] == ("New York", [], "") and mine()["Via Carota"]["kind"] == "Restaurants"  # a note they never wrote is dropped
     assert got["Septime"][0] == "Paris" and got["Le Bernardin"][0] == "New York"
     page = env.client.get(path + "/lists").text
     assert page.index("Boston") < page.index("New York") < page.index("Paris<")  # most places first, then A to Z
@@ -1202,7 +1202,7 @@ def test_pasting_again_adds_only_what_is_new_and_can_be_undone(env, monkeypatch)
     paste("Boston\nDinner\nTatte")
     assert paste("Boston\nDinner\nTatte")["done"] == "Already in My Lists"
     r = paste("Boston\nCoffee\ntatte\nThe Hawthorne")
-    assert r["done"] == "Added 1 place" and mine()["Tatte"]["lists"] == ["Dinner", "Coffee"]
+    assert r["done"] == "Added 1 place" and (mine()["Tatte"]["lists"], mine()["Tatte"]["kind"]) == (["Dinner"], "Bakeries")
     env.client.post(path + "/lists/undo", data={"batch": r["batch"]})
     assert list(mine()) == ["Tatte"]
 
@@ -1236,7 +1236,7 @@ def test_a_place_can_be_moved_and_removed(env, monkeypatch):
     act = lambda name, what, **f: env.client.post(f"{path}/lists/place/{ids[name]}/{what}", data=f)
     ids = {n: p["id"] for n, p in mine().items()}
     act("Lucali", "move", to="Date night")
-    assert mine()["Lucali"]["lists"] == ["Date night"] and 'data-list="Date night"' in env.client.get(path + "/lists?city=New York").text
+    assert mine()["Lucali"]["lists"] == ["Date night"] and "<span>Date night</span>" in env.client.get(path + "/lists").text
     act("Lucali", "remove")
     assert "Lucali" not in mine()
     act("Lucali", "remove", undo="1")
@@ -1399,7 +1399,8 @@ def test_a_list_can_be_named_and_added_inside_a_city(env, monkeypatch):
     assert (mine()["Tatte"]["city"], mine()["Tatte"]["lists"]) == ("Boston", ["Sunday mornings"])
     add("Dinner\nThe Hawthorne", called="Boston favorites")  # their own heading, and the city from the name
     assert (mine()["The Hawthorne"]["city"], mine()["The Hawthorne"]["lists"]) == ("Boston", ["Dinner", "Boston favorites"])
-    assert "<small>Dinner, " in env.client.get(path + "/lists").text
+    page = env.client.get(path + "/lists").text
+    assert page.index("<span>Dinner<") < page.index("<span>Boston favorites<")  # each list has its own row
 
 
 def _sofia(env, monkeypatch):
@@ -1535,8 +1536,8 @@ def test_a_name_given_to_a_google_maps_list_shows_up(env, monkeypatch):
     assert mine()["Clamato"]["lists"] == ["Restos"]
     r = env.client.post(path + "/lists/paste", data={"text": link, "called": "Paris Restos (Alex list)"}).json()
     assert r["done"] == "Already in My Lists" and mine()["Clamato"]["lists"] == ["Paris Restos (Alex list)"]  # theirs, not Google's
-    assert "<small>Paris Restos (Alex list)</small>" in env.client.get(path + "/lists").text
-    assert 'data-list="Paris Restos (Alex list)"' in env.client.get(path + "/lists?city=Paris").text
+    assert "<span>Paris Restos (Alex list)</span>" in env.client.get(path + "/lists").text
+    assert "Clamato" in env.client.get(path + "/lists?city=Paris&list=Paris Restos (Alex list)").text
 
 
 def test_friends_do_not_look_like_cities(env, monkeypatch):
@@ -1546,3 +1547,74 @@ def test_friends_do_not_look_like_cities(env, monkeypatch):
     assert "Friends’ lists" in page and '<a class="pal"' in page and "<span>Simone<small>Boston</small></span>" in page
     of = page.split("?of=")[1].split('"')[0]
     assert "Save all" not in env.client.get(path + f"/lists?of={of}").text  # there's only one
+
+
+def _maps_places(places):
+    return [[None, [None, None, "", None, address], name, note] for name, note, address in places]
+
+
+def test_a_one_city_list_stays_in_one_city(env, monkeypatch):
+    spots = [(f"Spot {i}x", "", "75001 Paris") for i in range(20)] + [("Veuve Clicquot", "", "51100 Reims")]
+    said = {"Restos": ["heading | Paris | Restos"], "Veuve": ["place | Veuve Clicquot | | Sights | Reims"], **{n: [f"place | {n} | | | Paris"] for n, *_ in spots[:20]}}
+    path, paste, mine = _lists(env, monkeypatch, said)
+    _google_list(monkeypatch, _maps_places(spots))
+    assert paste("https://maps.app.goo.gl/list")["city"] == "Paris"
+    assert {p["city"] for p in mine().values()} == {"Paris"} and mine()["Veuve Clicquot"]["town"] == "Reims"
+    page = env.client.get(path + "/lists?city=Paris").text
+    assert "<small>Reims</small>" in page and "Clicquot+Reims" in page.replace("%20", "+")  # still found where it really is
+
+
+def test_a_list_of_several_cities_stays_several(env, monkeypatch):
+    spots = [(f"Spot {i}x", "", "Paris") for i in range(8)] + [(f"Bar {i}x", "", "Lisbon") for i in range(4)]
+    said = {"Restos": ["heading | | Restos"], **{n: [f"place | {n} | | | {a}"] for n, _, a in spots}}
+    _, paste, mine = _lists(env, monkeypatch, said)
+    _google_list(monkeypatch, _maps_places(spots))
+    paste("https://maps.app.goo.gl/list")
+    assert {p["city"] for p in mine().values()} == {"Paris", "Lisbon"}
+
+
+def test_each_list_opens_on_its_own_and_filters_by_kind(env, monkeypatch):
+    said = {"Tatte": ["place | Tatte | | Cafes |"], "Oleana": ["place | Oleana | | Restaurants |"], "Bobby": ["place | Bobby | | Vintage |"], "Toro": ["place | Toro | | Restaurants |"]}
+    path, paste, mine = _lists(env, monkeypatch, said)
+    add = lambda text, called: env.client.post(path + "/lists/paste", data={"text": text, "called": called, "city": "Boston"})
+    add("Tatte\nOleana\nBobby", "Sofias recs")
+    add("Toro\nOleana", "Restos")
+    sofias = env.client.get(path + "/lists?city=Boston&list=Sofias recs").text
+    assert "Bobby" in sofias and "Toro" not in sofias
+    assert all(f'data-kind="{k}"' in sofias for k in ("Cafes", "Restaurants", "Vintage"))
+    assert 'data-kind="Restaurants"' not in env.client.get(path + "/lists?city=Boston&list=Restos").text  # all of them are
+    env.client.post(path + f"/lists/place/{mine()['Bobby']['id']}/kind", data={"to": "Shops"})
+    assert mine()["Bobby"]["kind"] == "Shops"
+
+
+def test_a_list_can_be_deleted_and_brought_back(env, monkeypatch):
+    path, paste, mine = _lists(env, monkeypatch, {n: [f"place | {n} | | |"] for n in ("Tatte", "Oleana", "Toro")})
+    add = lambda text, called: env.client.post(path + "/lists/paste", data={"text": text, "called": called, "city": "Boston"})
+    add("Tatte\nOleana", "Sofias recs")
+    add("Toro\nOleana", "Restos")
+    env.client.post(path + "/lists/share", data={"city": "Boston", "list": "Restos", "yes": "1"})
+    shared = lambda: len(env.db.q("SELECT * FROM shared_lists"))
+    assert 'data-delete="Restos"' in env.client.get(path + "/lists").text
+    gone = env.client.post(path + "/lists/delete", data={"city": "Boston", "list": "Restos"}).json()
+    assert {n: p["lists"] for n, p in mine().items()} == {"Tatte": ["Sofias recs"], "Oleana": ["Sofias recs"]} and not shared()
+    other = env.client.post("/app/start", data={"text": "hi"}, follow_redirects=False).headers["location"].split("?")[0]
+    env.client.post(other + "/lists/restore", data={"city": "Boston", "list": "Restos", **gone})
+    assert "Toro" not in mine()  # only its owner can
+    env.client.post(path + "/lists/restore", data={"city": "Boston", "list": "Restos", **gone})
+    assert mine()["Toro"]["lists"] == ["Restos"] and set(mine()["Oleana"]["lists"]) == {"Restos", "Sofias recs"} and shared() == 1
+
+
+def test_lists_from_before_kinds_are_sorted_once(env, monkeypatch):
+    import json
+    from app import lists
+    said = {f"Spot {i}x": [f"place | Spot {i}x | | Restaurants |"] for i in range(20)} | {"Reims": ["place | Clicquot | | Sights |"]}
+    path, _, mine = _lists(env, monkeypatch, said)
+    phone = env.db.q1("SELECT phone FROM users WHERE token=?", (path.split("/")[-1],))["phone"]
+    old = [(f"Spot {i}x", "Paris", ["Sofias recs"]) for i in range(20)] + [("Clicquot Reims", "Reims", ["Sofias recs"]), ("Tatte", "Boston", ["Coffee"])]
+    for name, city, on in old:
+        env.db.x("INSERT INTO saved_places (owner, city, name, note, lists, batch) VALUES (?,?,?,'',?,'b')", (phone, city, name, json.dumps(on)))
+    assert '"sort": true' in env.client.get(path + "/lists").text
+    assert env.client.post(path + "/lists/sort").json()["n"] == 22
+    assert mine()["Spot 3x"]["kind"] == "Restaurants" and (mine()["Tatte"]["kind"], mine()["Tatte"]["lists"]) == ("Cafes", [])
+    assert (mine()["Clicquot Reims"]["city"], mine()["Clicquot Reims"]["town"]) == ("Paris", "Reims")
+    assert '"sort": false' in env.client.get(path + "/lists").text
