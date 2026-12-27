@@ -1648,3 +1648,26 @@ def test_a_city_without_lists_can_be_deleted_too(env, monkeypatch):
     assert list(mine()) == ["Tatte"] and not env.db.q("SELECT * FROM shared_lists")
     env.client.post(path + "/lists/restore", data={"city": "New York", **gone})
     assert len(mine()) == 3 and mine()["Lucali"]["lists"] == [] and len(env.db.q("SELECT * FROM shared_lists")) == 1
+
+
+def test_a_google_maps_place_opens_the_exact_branch(env, monkeypatch):
+    path, paste, mine = _lists(env, monkeypatch, {"Restos": ["heading | Paris | Restos"], "Relais": ["place | Relais | | Restaurants |"]})
+    paste("Restos\nRelais")  # from before Vouch kept Google's number
+    spot = lambda address, n: [None, [None, None, "", None, address, None, ["51", n]], "Relais", ""]
+    _google_list(monkeypatch, [spot("15 Rue Marbeuf, 75008 Paris", "5198"), spot("20 Rue Saint-Benoît, 75006 Paris", "-1")])
+    assert paste("https://maps.app.goo.gl/list")["done"] == "Added 1 place"  # the old one is a branch now, and there's one more
+    assert paste("https://maps.app.goo.gl/list")["done"] == "Already in My Lists"
+    page = env.client.get(path + "/lists?city=Paris").text
+    assert "maps.google.com/?cid=5198&" in page and f"maps.google.com/?cid={2**64 - 1}&" in page and "maps/search" not in page
+    assert "<small>15 Rue Marbeuf</small>" in page and "<small>20 Rue Saint-Benoît</small>" in page
+    assert paste("Restos\nRelais")["done"] == "Already in My Lists"
+
+
+def test_a_list_has_its_own_name_on_top(env, monkeypatch):
+    path, paste, _ = _lists(env, monkeypatch, {n: [f"place | {n} | | |"] for n in ("Tatte", "Toro")})
+    add = lambda text, called: env.client.post(path + "/lists/paste", data={"text": text, "called": called, "city": "Boston"}).json()
+    assert add("Tatte", "Sofias list")["list"] == "Sofias list"
+    title = lambda: env.client.get(path + "/lists?city=Boston").text.split("<title>")[1].split("<")[0]
+    assert title() == "Sofias list"
+    add("Toro", "Restos")
+    assert title() == "Boston"  # both lists together
