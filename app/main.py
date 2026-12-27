@@ -589,7 +589,7 @@ def app_lists_delete(token: str, city: str = Form(""), list: str = Form("")):
 
 @app.post("/app/u/{token}/lists/restore")
 def app_lists_restore(token: str, city: str = Form(""), list: str = Form(""), ids: str = Form(""), shared: str = Form("")):
-    lists.restore(_app_user(token)["phone"], city, list, ids.split(), bool(shared))
+    lists.restore(_app_user(token)["phone"], city, list, ids.split(), json.loads(shared or "[]"))
     return {"ok": True}
 
 

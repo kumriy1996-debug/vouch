@@ -491,20 +491,21 @@ def remove(phone, place_id, undo=False):
     db.x("UPDATE saved_places SET removed_at=? WHERE id=? AND owner=?", (None if undo else db.iso(), place_id, phone))
 
 
-def delete(phone, city, name):
-    """Deletes a list. A place that's on another list too stays on that one. Returns what restore needs."""
+def delete(phone, city, name=""):
+    """Deletes a list, or everything in a city. A place that's on another list too stays on that one. Returns what restore needs."""
     ids = []
     for p in all_places(phone):
-        if p["city"] == ("" if city == NOWHERE else city) and name in p["lists"]:
+        if p["city"] == ("" if city == NOWHERE else city) and (not name or name in p["lists"]):
             ids.append(str(p["id"]))
-            left = [l for l in p["lists"] if l != name]
+            left = [l for l in p["lists"] if l != name] if name else []
             if left:
                 db.x("UPDATE saved_places SET lists=? WHERE id=?", (json.dumps(left), p["id"]))
             else:
                 remove(phone, p["id"])
-    shared = bool(db.q1("SELECT 1 FROM shared_lists WHERE owner=? AND city=? AND list=?", (phone, city, name)))
-    share(phone, city, name, False)  # a new list by that name starts private
-    return {"ids": " ".join(ids), "shared": "1" if shared else ""}
+    shared = [r["list"] for r in db.q("SELECT list FROM shared_lists WHERE owner=? AND city=?", (phone, city)) if not name or r["list"] == name]
+    for l in shared:
+        share(phone, city, l, False)  # a new one by that name starts private
+    return {"ids": " ".join(ids), "shared": json.dumps(shared)}
 
 
 def restore(phone, city, name, ids, shared):
@@ -512,9 +513,9 @@ def restore(phone, city, name, ids, shared):
         p = place(phone, i)
         if p:
             lists = json.loads(p["lists"] or "[]")
-            db.x("UPDATE saved_places SET removed_at=NULL, lists=? WHERE id=?", (json.dumps(lists if name in lists else lists + [name]), p["id"]))
-    if shared:
-        share(phone, city, name, True)
+            db.x("UPDATE saved_places SET removed_at=NULL, lists=? WHERE id=?", (json.dumps(lists + [name] if name and name not in lists else lists), p["id"]))
+    for l in shared:
+        share(phone, city, str(l), True)
 
 
 def undo_paste(phone, batch):
@@ -538,7 +539,7 @@ def vouch(u, place_id, to, note):
 
 # ---------------------------------------------------------------- html
 
-CSS = ":root{color-scheme:dark;" + pages.BLACK + ";--serif:'Source Serif 4',ui-serif,Georgia,serif;--glass:rgba(60,60,64,.5);--edge:rgba(255,255,255,.14);--dim:#7C7C82;--kb:0px}" + """
+CSS = ":root{color-scheme:dark;" + pages.BLACK + ";--serif:'Source Serif 4',ui-serif,Georgia,serif;--glass:rgba(60,60,64,.5);--edge:rgba(255,255,255,.14);--dim:#7C7C82;--delete:#E5372E;--delete-on:#8E1C16;--kb:0px}" + """
 *{box-sizing:border-box;min-width:0}html,body{height:100%}
 body{margin:0;position:fixed;inset:0;overflow:hidden;background:var(--bg);color:var(--ink);font:400 17px/1.4 -apple-system,Geist,sans-serif;letter-spacing:-.012em;-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%}
 a{color:inherit;text-decoration:none}button,input,textarea{font:inherit;color:inherit;letter-spacing:inherit}button{border:0;background:none;padding:0;text-align:left;cursor:pointer}a,button{-webkit-tap-highlight-color:transparent}button:active,a:active{opacity:.55}:focus-visible{outline:2px solid var(--grey);outline-offset:2px}input:focus-visible,textarea:focus-visible{outline:0}
@@ -549,7 +550,7 @@ h1,p{margin:0}svg{flex:none}[hidden]{display:none!important}input,textarea{borde
 .big,h1,.sm{font-family:var(--serif);font-weight:500;letter-spacing:-.018em;line-height:1.2}.big em,.sm em{font:400 .78em -apple-system,Geist,sans-serif;letter-spacing:-.01em;color:var(--grey);font-variant-numeric:tabular-nums}
 .sm{position:absolute;left:60px;right:60px;text-align:center;color:var(--ink);opacity:0;transform:translateY(6px);transition:.2s;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.sm em{margin-left:.35em}.small .sm{opacity:1;transform:none}
 .scroll{flex:1;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none}.scroll::-webkit-scrollbar{display:none}
-.cities{padding:4px 24px 120px}.cities section{padding:4px 0;border-bottom:.5px solid var(--edge)}.cities section:last-child{border:0}.cities a{display:flex;flex-wrap:wrap;align-items:baseline;padding:11px 0;font-size:22px}.cities a.list{flex-wrap:nowrap;gap:14px;min-height:44px;align-items:center;padding:4px 0;font:400 17px/1.3 -apple-system,Geist,sans-serif;letter-spacing:-.012em}.cities a.list em{font-size:15px;color:var(--grey);font-style:normal;font-variant-numeric:tabular-nums}.swipe{display:flex;align-items:center;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x mandatory;scrollbar-width:none}.swipe::-webkit-scrollbar{display:none}.swipe a.list{flex:0 0 100%;scroll-snap-align:start}.swipe button{flex:none;width:44px;height:44px;margin-left:16px;border-radius:50%;background:var(--mark);color:var(--on-mark);display:grid;place-items:center;scroll-snap-align:end}.cities summary{list-style:none;min-height:44px;display:flex;align-items:center;font-size:15px;color:var(--grey);cursor:pointer}.cities summary::-webkit-details-marker,.cities [open] summary{display:none}.cities section:has(.list){padding-bottom:10px}.cities em{margin-left:auto;font-size:17px}.cities small{width:100%;margin-top:2px;font:400 15px/1.3 -apple-system,Geist,sans-serif;letter-spacing:-.01em;color:var(--grey);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cities{padding:4px 24px 120px}.cities section{padding:4px 0;border-bottom:.5px solid var(--edge)}.cities section:last-child{border:0}.cities a{display:flex;flex-wrap:wrap;align-items:baseline;padding:11px 0;font-size:22px}.cities a.list{flex-wrap:nowrap;gap:14px;min-height:44px;align-items:center;padding:4px 0;font:400 17px/1.3 -apple-system,Geist,sans-serif;letter-spacing:-.012em}.cities a.list em{font-size:15px;color:var(--grey);font-style:normal;font-variant-numeric:tabular-nums}.swipe{display:flex;align-items:center;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x mandatory;scrollbar-width:none}.swipe::-webkit-scrollbar{display:none}.swipe>a{flex:0 0 100%;scroll-snap-align:start}.swipe button{flex:none;width:44px;height:44px;margin-left:16px;border-radius:50%;background:var(--delete);color:#fff;display:grid;place-items:center;scroll-snap-align:end;transition:transform .12s,background .12s}.swipe button:active,.swipe button:disabled{opacity:1;background:var(--delete-on);transform:scale(.88)}.leaving{height:0!important;padding-top:0!important;padding-bottom:0!important;opacity:0;transform:translateX(-100%);overflow:hidden;transition:transform .28s ease-in,opacity .28s,height .24s .16s,padding .24s .16s}.cities summary{list-style:none;min-height:44px;display:flex;align-items:center;font-size:15px;color:var(--grey);cursor:pointer}.cities summary::-webkit-details-marker,.cities [open] summary{display:none}.cities section:has(.list){padding-bottom:10px}.cities em{margin-left:auto;font-size:17px}.cities small{width:100%;margin-top:2px;font:400 15px/1.3 -apple-system,Geist,sans-serif;letter-spacing:-.01em;color:var(--grey);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cities.near{padding-bottom:8px}.cities span,.title span{display:inline-block;overflow-wrap:anywhere}
 .title{padding:2px 24px 12px;font-size:29px}.title em{margin-left:.35em}.title small{display:block;margin-top:2px;font:400 15px/1.3 -apple-system,Geist,sans-serif;letter-spacing:-.01em;color:var(--grey)}.facts{display:flex;gap:18px}
 .row{width:100%;display:flex;align-items:center;gap:14px;min-height:52px;padding:7px 24px;font-weight:500;line-height:1.3}.row small{display:block;font-size:15px;font-weight:400;color:var(--grey)}.grow{flex:1;overflow-wrap:anywhere}
@@ -609,15 +610,20 @@ def city_rows(base, places, of=""):
         here = by_city[city]
         lists = [list_row(base, city, l, n, of) for l, n in Counter(l for p in here for l in p["lists"]).most_common()]
         more = f"<details><summary>{len(lists) - 4} more</summary>{''.join(lists[4:])}</details>" if len(lists) > 5 else "".join(lists[4:])
-        out.append("<section>" + big("a", city or "Somewhere", len(here), "" if city or of else "Which city?", f'href="{e(pages.link(base, of=of, city=city or NOWHERE))}"')
+        row = big("a", city or "Somewhere", len(here), "" if city or of else "Which city?", f'href="{e(pages.link(base, of=of, city=city or NOWHERE))}"')
+        out.append("<section>" + (row if of else swipe(row, city, "", city or "these"))
                    + "".join(lists[:4]) + more + "</section>")
     return "".join(out)
 
 
+def swipe(row, city, name, label):
+    """A row to swipe left and delete: a list, or a city with all that's in it. It scrolls sideways, so there's nothing to script."""
+    return f'<div class="swipe">{row}<button data-delete="{e(name)}" data-in-city="{e(city or NOWHERE)}" aria-label="Delete {e(label)}">{TRASH}</button></div>'
+
+
 def list_row(base, city, name, n, of=""):
-    """Swipe it left to delete it. The row scrolls sideways, so there's nothing to script. A friend's can't be deleted."""
     a = f'<a class="list" href="{e(pages.link(base, of=of, city=city or NOWHERE, list=name))}"><span>{e(name)}</span><em>{n:,}</em></a>'
-    return a if of else f'<div class="swipe">{a}<button data-delete="{e(name)}" data-in-city="{e(city or NOWHERE)}" aria-label="Delete {e(name)}">{TRASH}</button></div>'
+    return a if of else swipe(a, city, name, name)
 
 
 def friends_rows(base, places):
@@ -810,8 +816,11 @@ function seenSheet(){var l=D.shared.indexOf('')>=0?'':D.list,on=seen()!==null;sh
 function save(rs){post('/save',{ids:rs.map(function(r){return data(r).id}).join(' ')}).then(function(x){rs.forEach(function(r){var p=data(r);p.saved=true;r.dataset.p=JSON.stringify(p);r.p=p;r.querySelector('.save').setAttribute('aria-pressed',true);});
  toast(x.n?'Saved to My Lists':'Already in My Lists',x.n?function(){post('/undo',{batch:x.batch}).then(function(){location.reload()}).catch(trouble)}:null);}).catch(trouble);}
 
+document.addEventListener('touchstart',function(){},{passive:true});  // without this, iPhones don't show a button being pressed
 // Deleting a list, with a moment to take it back.
-function removeList(name,city){post('/delete',{city:city,list:name}).then(function(r){toast('List deleted',function(){post('/restore',{city:city,list:name,ids:r.ids,shared:r.shared}).then(function(){$('cities').hidden=false;return again();}).catch(trouble);});return again();}).catch(function(x){if(x!==0)trouble();});}
+function removeList(b){var name=b.dataset['delete'],city=b.dataset.inCity,row=!name&&b.closest('section')||b.closest('.swipe');b.disabled=true;row.style.height=row.offsetHeight+'px';
+ var left=new Promise(function(done){setTimeout(function(){row.classList.add('leaving');setTimeout(done,calm?0:420);},calm?0:90);});  // the button answers first, then the row slides away
+ Promise.all([post('/delete',{city:city,list:name}),left]).then(function(a){var r=a[0];toast('List deleted',function(){post('/restore',{city:city,list:name,ids:r.ids,shared:r.shared}).then(function(){$('cities').hidden=false;return again();}).catch(trouble);});return again();}).catch(function(){again().catch(function(){});trouble();});}
 
 // The sheets.
 function show(h){sheet.innerHTML=h;if(!sheet.open)sheet.showModal();sheet.scrollTop=0;}
@@ -841,7 +850,7 @@ var act={
 document.addEventListener('click',function(ev){var t=ev.target,b=t.closest('button,a');if(t.tagName==='DIALOG'&&ev.detail){if(ev.clientY<t.getBoundingClientRect().top)t.close();return;}if(!b)return;var d=b.dataset;
  if('add'in d){$('say').hidden=true;if(D.list&&!D.of&&!$('addform').elements.called.value)$('addform').elements.called.value=D.list;$('add').showModal();$('add').querySelector('textarea').focus();}
  else if('kind'in d){kind=d.kind;mark();scroll.scrollTop=0;refit();}
- else if(d['delete'])removeList(d['delete'],d.inCity);
+ else if('delete'in d)removeList(b);
  else if('open'in d){opened=b.closest('.row');open=data(opened);placeSheet();}
  else if('been'in d)been(b);else if('save'in d){if(b.getAttribute('aria-pressed')!=='true')save([b.closest('.row')]);}
  else if(d.see){var l=sheet.dataset.of,yes=d.see==='Friends';post('/share',{city:D.city,list:l,yes:yes?1:''}).then(function(){D.shared=D.shared.filter(function(x){return x!==l});if(yes)D.shared.push(l);who();sheet.close();toast(yes?'Friends see '+(l||D.city):'Only you see '+(l||D.city));}).catch(trouble);}
