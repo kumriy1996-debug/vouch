@@ -328,6 +328,22 @@ def test_app_asks_when_something_is_missing(env):
     assert c.get("/app/u/nope").status_code == 404
 
 
+def test_voice_note_that_fails_says_so(env, monkeypatch):
+    def broken(audio, content_type):
+        raise RuntimeError("no credit")
+    monkeypatch.setattr(sys.modules["app.services"], "transcribe", broken)
+    path = signup(env, "Riya")
+    assert env.client.post(path + "/say", files={"audio": ("note", b"x" * 2000, "audio/mp4")}).status_code == 200
+    assert "That one got away from me." in env.client.get(path + "/log").text
+
+
+def test_photos_are_remembered_by_the_browser(env, monkeypatch):
+    monkeypatch.setattr(sys.modules["app.services"], "photo_url", lambda name, width=800: "https://photos.test/1.jpg")
+    c, _, rec_id = app_user_with_rec(env)
+    r = c.get(f"/photo/{rec_id}", follow_redirects=False)
+    assert r.headers["location"] == "https://photos.test/1.jpg" and "max-age=3600" in r.headers["cache-control"]
+
+
 def test_app_sender_opening_own_link_is_not_an_open(env):
     c = env.client
     path = signup(env, "Riya")

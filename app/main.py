@@ -243,7 +243,7 @@ def photo(rec_id: str):
     url = services.photo_url(r["photo_name"])
     if not url:
         raise HTTPException(404)
-    return RedirectResponse(url, status_code=302)
+    return RedirectResponse(url, status_code=302, headers={"Cache-Control": "private, max-age=3600"})  # Google charges per lookup
 
 
 @app.get("/me/{token}", response_class=HTMLResponse)

@@ -153,7 +153,11 @@ def find_recs(phone, where="", category=""):
 
 def handle_voice(u, audio, content_type):
     db.log_message(u["phone"], "in", "Voice note")
-    text = services.transcribe(audio, content_type.split(";")[0] or "audio/mp4")
+    try:
+        text = services.transcribe(audio, content_type.split(";")[0] or "audio/mp4")
+    except Exception:  # e.g. the OpenAI account ran out of credit
+        log.exception("app: could not transcribe a voice note")
+        return db.log_message(u["phone"], "out", TROUBLE)
     if text is None:
         return db.log_message(u["phone"], "out", NO_VOICE)
     db.x("UPDATE messages SET text=? WHERE id=(SELECT MAX(id) FROM messages WHERE phone=?)", ("“" + text + "”", u["phone"]))
