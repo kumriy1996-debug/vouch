@@ -14,7 +14,7 @@ from urllib.parse import quote
 from fastapi import BackgroundTasks, FastAPI, Form, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 
-from . import bot, db, pages, services, tryout, webapp
+from . import bot, db, lists, pages, services, tryout, webapp
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("vouch")
@@ -533,6 +533,53 @@ def app_edit_save(token: str, rec_id: str, business: str = Form(""), to: str = F
 def app_delete(token: str, rec_id: str):
     webapp.delete(webapp.editable(_app_user(token), rec_id) or _404())
     return RedirectResponse(f"/app/u/{token}", status_code=303)
+
+
+# My Lists
+
+@app.get("/app/u/{token}/lists", response_class=HTMLResponse)
+def app_lists(token: str, city: str = ""):
+    page = lists.lists_page(_app_user(token), city)
+    return HTMLResponse(page) if page else RedirectResponse(f"/app/u/{token}/lists", status_code=302)
+
+
+@app.get("/app/u/{token}/lists/find", response_class=HTMLResponse)
+def app_lists_find(token: str, q: str = ""):
+    return lists.found(_app_user(token), q[:80])
+
+
+@app.post("/app/u/{token}/lists/paste")
+def app_lists_paste(token: str, text: str = Form("")):
+    return lists.paste(_app_user(token), text)
+
+
+@app.post("/app/u/{token}/lists/undo")
+def app_lists_undo(token: str, batch: str = Form("")):
+    lists.undo_paste(_app_user(token)["phone"], batch)
+    return {"ok": True}
+
+
+@app.post("/app/u/{token}/lists/city")
+def app_lists_city(token: str, city: str = Form("")):
+    return {"city": lists.set_city(_app_user(token)["phone"], city)}
+
+
+@app.post("/app/u/{token}/lists/place/{place_id}/{what}")
+def app_lists_place(token: str, place_id: int, what: str, to: str = Form(""), city: str = Form(""), note: str = Form(""), undo: str = Form("")):
+    u = _app_user(token)
+    if not lists.place(u["phone"], place_id):
+        raise HTTPException(404)
+    if what == "move":
+        lists.move(u["phone"], place_id, to)
+    elif what == "city":
+        city = lists.set_city(u["phone"], city, place_id)
+    elif what == "remove":
+        lists.remove(u["phone"], place_id, undo=bool(undo))
+    elif what == "vouch":
+        lists.vouch(u, place_id, to, note)
+    else:
+        raise HTTPException(404)
+    return {"ok": True, "city": city}
 
 
 @app.get("/privacy", response_class=HTMLResponse)

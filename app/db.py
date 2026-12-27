@@ -48,6 +48,15 @@ CREATE TABLE IF NOT EXISTS messages (     -- direction: in | out | found (rec id
 CREATE TABLE IF NOT EXISTS events (
     id INTEGER PRIMARY KEY AUTOINCREMENT, rec_id TEXT, kind TEXT, user_agent TEXT, created_at TEXT
 );
+CREATE TABLE IF NOT EXISTS saved_places (  -- My Lists: places people bring from their own lists. Saved is not vouched.
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner TEXT, city TEXT, name TEXT, note TEXT,
+    lists TEXT,                      -- JSON: the lists it's on, e.g. ["Dinner", "Date night"]. None yet: []
+    batch TEXT,                      -- which paste it came with, to undo that paste
+    rec_id TEXT,                     -- the rec made from it, if they vouched for it from here
+    created_at TEXT, removed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS saved_owner ON saved_places(owner, city);
 CREATE INDEX IF NOT EXISTS recs_sender ON recs(sender, created_at);
 CREATE INDEX IF NOT EXISTS recs_recipient ON recs(recipient, created_at);
 CREATE INDEX IF NOT EXISTS events_rec ON events(rec_id, kind);

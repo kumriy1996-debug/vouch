@@ -205,7 +205,9 @@ def use_place(phone, place, about):
         if editable({"phone": phone}, about["rec"]):
             set_place(about["rec"], place)
     else:
-        add_rec(phone, place, about["to"], about["note"])
+        rec_id = add_rec(phone, place, about["to"], about["note"])
+        if about.get("saved"):  # vouched for from My Lists, which shows a check for it once it's sent
+            db.x("UPDATE saved_places SET rec_id=? WHERE id=? AND owner=?", (rec_id, about["saved"], phone))
 
 
 def near(phone):
@@ -252,7 +254,7 @@ def show_words(message, words):
 
 
 def add_rec(phone, place, to, note):
-    db.new_rec(sender=phone, recipient="", recipient_name=to,
+    return db.new_rec(sender=phone, recipient="", recipient_name=to,
                business=place["name"], category=place["category"], city=place["city"], area=place["area"],
                address=place["address"], maps_url=place["maps_url"], place_id=place["place_id"],
                photo_name=place["photo_name"], note=note, checkin_due="")
@@ -629,10 +631,10 @@ def gone_page():
 
 
 def privacy_page():
-    parts = (("What I keep", "Your first name and email, if you give them. What you tell me, the recs you send, receive and save, when a rec link is opened and on what kind of phone or browser, and how it was."),
+    parts = (("What I keep", "Your first name and email, if you give them. What you tell me, the lists you bring, the recs you send, receive and save, when a rec link is opened and on what kind of phone or browser, and how it was."),
              ("What it’s for", "Delivering recs, asking if you made it, finding you a place when you ask, and learning what kind of places you like. Your email is so Vouch can reach you: reminders, and getting you back in. Nothing else."),
-             ("Who sees it", "A friend sees the rec you send them. When a friend sends you one, they see that you opened or saved it, your first name, and whether you went. Never your email. They see “Loved it”, but never “It was fine”. If you share a list, anyone with its link sees the places on it. Riya and Alexandra, who run Vouch, can see everything during the pilot."),
-             ("Who helps", "Anthropic reads your message to understand it. Google finds the place. OpenAI turns voice notes into text. Resend delivers email. Railway stores the data."),
+             ("Who sees it", "A friend sees the rec you send them. When a friend sends you one, they see that you opened or saved it, your first name, and whether you went. Never your email. They see “Loved it”, but never “It was fine”. Friends don’t see the places in My Lists. If you share your recs as a list, anyone with its link sees the places on it. Riya and Alexandra, who run Vouch, can see everything during the pilot."),
+             ("Who helps", "Anthropic reads your messages, and sorts the lists you bring. Google finds the place. OpenAI turns voice notes into text. Resend delivers email. Railway stores the data."),
              ("Leaving", "Ask Riya or Alexandra and they’ll delete what I have about you."))
     body = '<main class="start"><h1>How I use your recs</h1>' + "".join(f"<section><h2>{h}</h2><p>{t}</p></section>" for h, t in parts) + "</main>"
     return shell("How Vouch uses your recs", body)
