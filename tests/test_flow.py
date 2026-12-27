@@ -3,6 +3,7 @@
 Run:  pytest -q
 """
 
+import json
 import importlib
 import os
 import re
@@ -1235,7 +1236,7 @@ def test_a_place_can_be_moved_and_removed(env, monkeypatch):
     paste()
     act = lambda name, what, **f: env.client.post(f"{path}/lists/place/{ids[name]}/{what}", data=f)
     ids = {n: p["id"] for n, p in mine().items()}
-    act("Lucali", "move", to="Date night")
+    env.client.post(path + "/lists/put", data={"city": "New York", "ids": ids["Lucali"], "to": '["Date night"]'})
     assert mine()["Lucali"]["lists"] == ["Date night"] and "<span>Date night</span>" in env.client.get(path + "/lists").text
     act("Lucali", "remove")
     assert "Lucali" not in mine()
@@ -1338,11 +1339,11 @@ def test_a_place_can_be_marked_as_been(env, monkeypatch):
     paste("Boston\nDinner\nNeptune Oyster\nThe Hawthorne")
     page = lambda: env.client.get(path + "/lists?city=Boston").text
     be = lambda yes: env.client.post(f"{path}/lists/place/{mine()['The Hawthorne']['id']}/been", data={"been": yes})
-    assert 'aria-pressed="true"' not in page()
+    assert 'class="row been"' not in page()
     be("1")
-    assert page().count('aria-pressed="true"') == 1 and not env.db.q("SELECT * FROM recs")  # been is not vouched
+    assert page().count('class="row been"') == 1 and not env.db.q("SELECT * FROM recs")  # been is not vouched
     be("")
-    assert 'aria-pressed="true"' not in page()
+    assert 'class="row been"' not in page()
 
 
 def _friend_vouches(env, path, place, city):
@@ -1561,7 +1562,7 @@ def test_a_one_city_list_stays_in_one_city(env, monkeypatch):
     assert paste("https://maps.app.goo.gl/list")["city"] == "Paris"
     assert {p["city"] for p in mine().values()} == {"Paris"} and mine()["Veuve Clicquot"]["town"] == "Reims"
     page = env.client.get(path + "/lists?city=Paris").text
-    assert "<small>Reims</small>" in page and "Clicquot+Reims" in page.replace("%20", "+")  # still found where it really is
+    assert "</span>Reims</small>" in page.replace("Reims · Sight", "Reims") and "Clicquot+Reims" in page.replace("%20", "+")  # still found where it really is
 
 
 def test_a_list_of_several_cities_stays_several(env, monkeypatch):
@@ -1593,14 +1594,14 @@ def test_a_list_can_be_deleted_and_brought_back(env, monkeypatch):
     add("Tatte\nOleana", "Sofias recs")
     add("Toro\nOleana", "Restos")
     env.client.post(path + "/lists/share", data={"city": "Boston", "list": "Restos", "yes": "1"})
-    shared = lambda: len(env.db.q("SELECT * FROM shared_lists"))
+    shared = lambda: len(env.db.q("SELECT DISTINCT list FROM shared_lists"))
     assert 'data-delete="Restos"' in env.client.get(path + "/lists").text
     gone = env.client.post(path + "/lists/delete", data={"city": "Boston", "list": "Restos"}).json()
     assert {n: p["lists"] for n, p in mine().items()} == {"Tatte": ["Sofias recs"], "Oleana": ["Sofias recs"]} and not shared()
     other = env.client.post("/app/start", data={"text": "hi"}, follow_redirects=False).headers["location"].split("?")[0]
-    env.client.post(other + "/lists/restore", data={"city": "Boston", "list": "Restos", **gone})
+    env.client.post(other + "/lists/restore", data={"city": "Boston", "was": json.dumps(gone["was"])})
     assert "Toro" not in mine()  # only its owner can
-    env.client.post(path + "/lists/restore", data={"city": "Boston", "list": "Restos", **gone})
+    env.client.post(path + "/lists/restore", data={"city": "Boston", "was": json.dumps(gone["was"])})
     assert mine()["Toro"]["lists"] == ["Restos"] and set(mine()["Oleana"]["lists"]) == {"Restos", "Sofias recs"} and shared() == 1
 
 
@@ -1646,7 +1647,7 @@ def test_a_city_without_lists_can_be_deleted_too(env, monkeypatch):
     assert 'data-delete="" data-in-city="New York"' in env.client.get(path + "/lists").text
     gone = env.client.post(path + "/lists/delete", data={"city": "New York"}).json()
     assert list(mine()) == ["Tatte"] and not env.db.q("SELECT * FROM shared_lists")
-    env.client.post(path + "/lists/restore", data={"city": "New York", **gone})
+    env.client.post(path + "/lists/restore", data={"city": "New York", "was": json.dumps(gone["was"])})
     assert len(mine()) == 3 and mine()["Lucali"]["lists"] == [] and len(env.db.q("SELECT * FROM shared_lists")) == 1
 
 
@@ -1659,7 +1660,7 @@ def test_a_google_maps_place_opens_the_exact_branch(env, monkeypatch):
     assert paste("https://maps.app.goo.gl/list")["done"] == "Already in My Lists"
     page = env.client.get(path + "/lists?city=Paris").text
     assert "maps.google.com/?cid=5198&" in page and f"maps.google.com/?cid={2**64 - 1}&" in page and "maps/search" not in page
-    assert "<small>15 Rue Marbeuf</small>" in page and "<small>20 Rue Saint-Benoît</small>" in page
+    assert "</span>15 Rue Marbeuf · Restaurant</small>" in page and "</span>20 Rue Saint-Benoît · Restaurant</small>" in page
     assert paste("Restos\nRelais")["done"] == "Already in My Lists"
 
 
@@ -1671,3 +1672,92 @@ def test_a_list_has_its_own_name_on_top(env, monkeypatch):
     assert title() == "Sofias list"
     add("Toro", "Restos")
     assert title() == "Boston"  # both lists together
+
+
+def _boston(env, monkeypatch):
+    """Two lists in Boston: Sofias recs (Tatte, Oleana, Bobby) and Restos (Toro, Oleana)."""
+    names = ("Tatte", "Oleana", "Bobby", "Toro", "Giulia")
+    path, _, mine = _lists(env, monkeypatch, {n: [f"place | {n} | | |"] for n in names})
+    paste = lambda text, called: env.client.post(path + "/lists/paste", data={"text": text, "called": called, "city": "Boston"}).json()
+    paste("Tatte\nOleana\nBobby", "Sofias recs")
+    paste("Toro\nOleana", "Restos")
+    def do(what, **f):
+        f = {k: v if isinstance(v, str) else json.dumps(v) if k in ("to", "off", "lists", "was") and not isinstance(v, str) else " ".join(str(mine()[n]["id"]) for n in v) for k, v in f.items()}
+        return env.client.post(f"{path}/lists/{what}", data={"city": "Boston", **f}).json()
+    def on(name):
+        page = env.client.get(path + "/lists", params={"city": "Boston", "list": name}).text
+        return re.findall(r'data-open><span class="cv" aria-hidden="true">.</span><span><span>([^<]+)<', page)
+    return path, paste, mine, do, on
+
+
+def test_a_place_can_be_on_several_lists(env, monkeypatch):
+    _, _, mine, do, on = _boston(env, monkeypatch)
+    r = do("put", ids=["Tatte"], to=["Restos"])
+    assert r["n"] == 1 and on("Restos") == ["Oleana", "Toro", "Tatte"] and on("Sofias recs") == ["Tatte", "Oleana", "Bobby"]  # last in, last on the list
+    assert do("put", ids=["Tatte"], to=["Restos"])["n"] == 0 and len(on("Restos")) == 3  # not twice
+    do("put", ids=["Tatte"], off=["Sofias recs", "Restos"])
+    assert mine()["Tatte"]["lists"] == [] and "Tatte" not in on("Restos")  # still in Boston
+    do("restore", was=r["was"])
+    assert on("Restos") == ["Oleana", "Toro"] and mine()["Tatte"]["lists"] == ["Sofias recs"]
+
+
+def test_lists_merge_into_a_new_one_and_stay_as_they_are(env, monkeypatch):
+    path, _, mine, do, on = _boston(env, monkeypatch)
+    do("share", list="Restos", yes="1")
+    r = do("put", lists=["Sofias recs", "Restos"], to=["My Boston"], new="1")
+    assert on("My Boston") == ["Tatte", "Oleana", "Bobby", "Toro"] and r["n"] == 4  # Oleana once
+    assert len(on("Sofias recs")) == 3 and len(on("Restos")) == 2 and len(mine()) == 4
+    assert [x["list"] for x in env.db.q("SELECT list FROM shared_lists")] == ["Restos"]  # a new one is private
+    assert do("put", to=["my boston"], new="1")["say"] == "You have a list by that name."
+    page = env.client.get(path + "/lists").text
+    assert page.index("<span>My Boston<") < page.index("<span>Sofias recs<")  # theirs first
+    do("restore", was=r["was"])
+    assert "My Boston" not in env.client.get(path + "/lists").text and len(mine()) == 4
+
+
+def test_a_new_list_starts_empty_and_stays_when_emptied(env, monkeypatch):
+    path, paste, mine, do, on = _boston(env, monkeypatch)
+    do("put", to=["Date night"], new="1")
+    page = lambda: env.client.get(path + "/lists?city=Boston&list=Date night").text
+    assert "Nothing yet. Tap Add to pick places." in page() and "0 places" in page()
+    pick = env.client.get(path + "/lists/pick?city=Boston&list=Date night").text
+    assert pick.count('aria-pressed="false"') == 4
+    do("put", ids=["Toro"], to=["Date night"])
+    assert env.client.get(path + "/lists/pick?city=Boston&list=Date night").text.count('aria-pressed="true"') == 1
+    do("edit", list="Date night", out=["Toro"])
+    assert on("Date night") == [] and "0 places" in page() and "Toro" in on("Restos")
+    paste("Giulia", "date night")  # joins the one that's there
+    assert on("Date night") == ["Giulia"]
+
+
+def test_a_list_can_be_renamed_and_put_in_another_order(env, monkeypatch):
+    path, _, mine, do, on = _boston(env, monkeypatch)
+    do("share", list="Sofias recs", yes="1")
+    assert do("edit", list="Sofias recs", to="restos")["say"] == "You have a list by that name."
+    r = do("edit", list="Sofias recs", to="Boston, best", order=["Bobby", "Oleana"], out=["Tatte"])
+    assert r["name"] == "Boston, best" and on("Boston, best") == ["Bobby", "Oleana"] and "Tatte" not in mine()  # it was on no other list
+    assert [x["list"] for x in env.db.q("SELECT list FROM shared_lists")] == ["Boston, best"]  # who sees it doesn't change
+    do("restore", was=r["was"])
+    assert on("Sofias recs") == ["Tatte", "Oleana", "Bobby"] and "Boston, best" not in env.client.get(path + "/lists").text
+    do("delete", list="Sofias recs")
+    assert set(mine()) == {"Oleana", "Toro"}
+    other = env.client.post("/app/start", data={"text": "hi"}, follow_redirects=False).headers["location"].split("?")[0]
+    env.client.post(other + "/lists/restore", data={"city": "Boston", "was": json.dumps(r["was"])})
+    env.client.post(other + "/lists/put", data={"city": "Boston", "ids": mine()["Toro"]["id"], "off": '["Restos"]'})
+    assert set(mine()) == {"Oleana", "Toro"} and mine()["Toro"]["lists"] == ["Restos"]  # only its owner can
+
+
+def test_a_friends_places_go_straight_on_their_own_list(env, monkeypatch):
+    path, _, mine, befriend, _, share = _sofia(env, monkeypatch)
+    befriend()
+    put = lambda ids: env.client.post(path + "/lists/put", data={"city": "Paris", "ids": ids, "to": '["My Paris"]'}).json()
+    pick = lambda: env.client.get(path + "/lists/pick?city=Paris&list=My Paris").text
+    hers = "s%d" % env.db.q1("SELECT id FROM saved_places WHERE name='Septime'")["id"]
+    assert put(hers)["n"] == 0 and "Septime" not in pick()  # not shared
+    share("Dinner")
+    assert "from Sofia" in pick()
+    r = put(hers)
+    p = mine()["Septime"]
+    assert r["n"] == 1 and (p["lists"], p["source"], p["note"]) == (["My Paris"], "Sofia", "")
+    env.client.post(path + "/lists/restore", data={"city": "Paris", "was": json.dumps(r["was"]), "batch": r["batch"]})
+    assert not mine()
