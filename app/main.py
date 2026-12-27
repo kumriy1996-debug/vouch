@@ -434,6 +434,12 @@ async def app_say(token: str, request: Request):
     return {"ok": True}
 
 
+@app.post("/app/u/{token}/forward")
+def app_forward(token: str, rec: str = Form("")):
+    webapp.forward(_app_user(token), rec)
+    return {"ok": True}
+
+
 @app.post("/app/u/{token}/guess")
 def app_guess(token: str, a: str = Form("")):
     """Their answer to "Did you mean …?" or "Which …?" """
