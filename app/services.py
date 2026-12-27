@@ -102,7 +102,7 @@ If they're asking you for a place ("Dinner in Nolita on Friday?", "Who does good
 VOICE_SYSTEM = """
 This is a voice note, read by two speech-to-text programs. Either can mishear, above all names: a name can come out as ordinary words, join up with the word next to it ("Vouchlorenzo's" is "Vouch Lorenzo's", "Tuhenrik" is "to Henrik"), or come out in another language. Notes usually start with "Vouch" and go "Vouch <place> in <where> to <person>". Work out what they most likely said from how both readings sound together. If something they've used before sounds like it, take that one. Ignore stray words from the background.
 Put what they said in this note in "said", as one clean sentence or two in their words, with the names put right.
-Set "unsure" to true only if the place or the person is really a guess: the readings disagree and nothing settles it, or it isn't a likely name. A mishearing you can put right with confidence is not unsure: they see a card they can edit before anything is sent. Never make up a place that neither reading sounds like: ask instead."""
+Set "unsure" to true only if the place or the person is really a guess: the readings disagree and nothing settles it, or it isn't a likely name. If one reading has a sensible place and person and the other is garbled, go with the sensible one and don't call it unsure. A mishearing you can put right with confidence is not unsure: they see a card they can edit before anything is sent. Never make up a place that neither reading sounds like: ask instead."""
 
 
 def interpret(text, image_b64=None, image_type=None, known_contacts=(), can_ask=False, earlier="", readings=(), known_places=()):
@@ -125,7 +125,7 @@ def interpret(text, image_b64=None, image_type=None, known_contacts=(), can_ask=
     schema = dict(INTERPRET_TOOL["input_schema"])
     if readings:
         system += VOICE_SYSTEM
-        schema["properties"] = {**schema["properties"], "said": {"type": "string"}, "unsure": {"type": "boolean"}}
+        schema["properties"] = {"said": {"type": "string"}, **schema["properties"], "unsure": {"type": "boolean"}}  # said first: work out the words, then what they mean
     if can_ask:
         system += ASK_SYSTEM
         schema["properties"] = {**schema["properties"], "intent": {"type": "string", "enum": ["send_rec", "my_recs", "find_rec", "chat"]},
@@ -151,9 +151,10 @@ def _plain(t):
 
 def same_place(asked, found):
     """Is it the place they named? Every telling word of the name has to be there ("the" and "hotel" don't tell)."""
-    asked_words = set(re.findall(r"\w+", _plain(asked))) - {"the", "and", "hotel", "restaurant", "cafe", "bar", "salon"}
+    words = lambda t: {w[:-1] if len(w) > 3 and w.endswith("s") else w for w in re.findall(r"\w+", _plain(t))}  # Karim's is Karim
     joined = lambda t: re.sub(r"\W", "", _plain(t))
-    return bool(asked_words) and (asked_words <= set(re.findall(r"\w+", _plain(found))) or joined(asked) in joined(found))
+    telling = words(asked) - {"the", "and", "hotel", "restaurant", "cafe", "bar", "salon"}
+    return bool(telling) and (telling <= words(found) or joined(asked) in joined(found))
 
 
 def right_area(hint, place):
@@ -327,9 +328,9 @@ def hear(audio, content_type, names=(), places=()):
     names, places = clean(names), clean(places)
 
     def ask(model):
-        if model == "whisper-1":  # this one reads the prompt as what was said just before, so it gets examples
+        if model == "whisper-1":  # this one reads the prompt as what was said just before, so it gets examples (never a made-up one: on a noisy note it can repeat it)
             examples = [f"Vouch {p} to {n}." for p, n in zip(places[:6], names * 6)]
-            data = {"language": VOICE_LANGUAGE, "prompt": " ".join(examples) or "Vouch this place to a friend."}
+            data = {"language": VOICE_LANGUAGE, "prompt": " ".join(examples)}
         else:
             data = {"languages[]": VOICE_LANGUAGE, "keywords[]": ["Vouch", *names, *places],
                     "prompt": "A short voice note that starts with the word Vouch: someone recommends a place, such as a restaurant, shop or salon, to a friend by name."}
