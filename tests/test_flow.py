@@ -24,7 +24,7 @@ def env(monkeypatch):
     monkeypatch.setenv("ADMIN_KEY", "secret")
     monkeypatch.setenv("CHECKIN_POLL_SECONDS", "0")
     monkeypatch.setenv("CHECKIN_DELAY_HOURS", "72")
-    for m in ["app", "app.db", "app.services", "app.bot", "app.pages", "app.tryout", "app.webapp", "app.main"]:
+    for m in ["app", "app.db", "app.services", "app.bot", "app.pages", "app.tryout", "app.webapp", "app.lists", "app.main"]:
         sys.modules.pop(m, None)
     from app import bot, db, main, services
     db.init()
@@ -1122,3 +1122,165 @@ def test_every_page_follows_the_phones_light_or_dark_setting(env):
         assert not re.findall(r"(?<!%23)#[0-9A-Fa-f]{3,6}\b", rest)  # a color written straight into a rule would not change
         assert set(re.findall(r"var\((--[\w-]+)\)", rest)) <= set(re.findall(r"(--[\w-]+):", pages.THEME))
     assert 'media="(prefers-color-scheme:dark)"' in env.client.get("/app").text
+
+
+# ---------------------------------------------------------------- My Lists
+
+PASTED = """Boston
+
+Dinner
+- Neptune Oyster: go early, sit at the bar
+- The Hawthorne
+Coffee
+1. Tatte
+nyc
+Lucali - no reservations
+Via Carota | get the svizzerina
+here are a few more!
+Le Bernardin (Paris trip: Septime)"""
+
+
+def _sorter(said):
+    """Claude, answering by what a line says. Every line it isn't told about is left out of the answer."""
+    def sort_lines(numbered, before=""):
+        rows = [l.split(". ", 1) for l in numbered.splitlines()]
+        return "\n".join(f"{n} | {a}" for n, line in rows for key, answers in said.items() if key in line for a in answers)
+    return sort_lines
+
+
+SAID = {"Boston": ["heading | Boston |"], "Dinner": ["heading | | Dinner"], "Coffee": ["heading | | Coffee"], "nyc": ["heading | New York |"],
+        "Neptune": ["place | Neptune Oyster | go early, sit at the bar | Restaurants |"], "Hawthorne": ["place | The Hawthorne | | Bars |"],
+        "Tatte": ["place | Tatte | | Bakeries |"], "Lucali": ["place | Lucali | no reservations | Pizza |"],
+        "Carota": ["place | Via Carota | the best pasta in town | Restaurants |"], "few more": ["skip"],
+        "Bernardin": ["place | Le Bernardin | | Restaurants |", "place | Septime | | Restaurants | Paris"]}
+
+
+def _lists(env, monkeypatch, said=None):
+    from app import lists, services
+    monkeypatch.setattr(services, "sort_lines", _sorter(said or SAID))
+    path = env.client.post("/app/start", data={"text": "hi"}, follow_redirects=False).headers["location"].split("?")[0]
+    phone = env.db.q1("SELECT phone FROM users WHERE token=?", (path.split("/")[-1],))["phone"]
+    paste = lambda text=PASTED: env.client.post(path + "/lists/paste", data={"text": text}).json()
+    mine = lambda: {p["name"]: p for p in lists.all_places(phone)}
+    return path, paste, mine
+
+
+def test_a_pasted_list_is_sorted_by_its_own_headings_then_by_kind(env, monkeypatch):
+    path, paste, mine = _lists(env, monkeypatch)
+    assert "Bring the lists you already have." in env.client.get(path + "/lists").text
+    r = paste()
+    assert r["done"] == "Added 7 places" and r["city"] == "" and not r["ask"]
+    got = {n: (p["city"], p["lists"], p["note"]) for n, p in mine().items()}
+    assert got["Neptune Oyster"] == ("Boston", ["Dinner"], "go early, sit at the bar")
+    assert got["The Hawthorne"] == ("Boston", ["Dinner"], "")  # their heading wins over Claude's kind
+    assert got["Tatte"] == ("Boston", ["Coffee"], "")
+    assert got["Lucali"] == ("New York", [], "no reservations")  # a new city starts over, and "Pizza" isn't a kind Claude may use
+    assert got["Via Carota"] == ("New York", ["Restaurants"], "")  # a note they never wrote is dropped
+    assert got["Septime"][0] == "Paris" and got["Le Bernardin"][0] == "New York"
+    page = env.client.get(path + "/lists").text
+    assert page.index("Boston") < page.index("New York") < page.index("Paris<")  # most places first, then A to Z
+    boston = env.client.get(path + "/lists?city=Boston").text
+    assert boston.index(">The Hawthorne<") < boston.index(">Neptune Oyster<") < boston.index(">Tatte<")  # "The" doesn't count
+    assert not env.db.q("SELECT * FROM recs")  # saved is not vouched
+
+
+def test_nothing_in_a_pasted_list_is_lost_or_made_up(env, monkeypatch):
+    _, paste, mine = _lists(env, monkeypatch, {"Boston": ["heading | Boston |"], "Tatte": ["place | Flour Bakery | | Bakeries |"]})
+    paste("Boston\n- Tatte on Charles\n* Oleana, get the deviled eggs")
+    assert {n: p["lists"] for n, p in mine().items()} == {"Tatte on Charles": [], "Oleana, get the deviled eggs": []}
+
+
+def test_headings_hold_across_the_parts_of_a_long_list(env, monkeypatch):
+    said = {"Boston": ["heading | Boston |"], "Dinner": ["heading | | Dinner"], **{f"Spot {i}x": [f"place | Spot {i}x | | |"] for i in range(130)}}
+    _, paste, mine = _lists(env, monkeypatch, said)
+    paste("Boston\nDinner\n" + "\n".join(f"Spot {i}x" for i in range(130)))
+    assert len(mine()) == 130 and {(p["city"], tuple(p["lists"])) for p in mine().values()} == {("Boston", ("Dinner",))}
+
+
+def test_pasting_again_adds_only_what_is_new_and_can_be_undone(env, monkeypatch):
+    path, paste, mine = _lists(env, monkeypatch)
+    paste("Boston\nDinner\nTatte")
+    assert paste("Boston\nDinner\nTatte")["done"] == "Already in My Lists"
+    r = paste("Boston\nCoffee\ntatte\nThe Hawthorne")
+    assert r["done"] == "Added 1 place" and mine()["Tatte"]["lists"] == ["Dinner", "Coffee"]
+    env.client.post(path + "/lists/undo", data={"batch": r["batch"]})
+    assert list(mine()) == ["Tatte"]
+
+
+def test_a_list_that_could_not_be_read_saves_nothing_and_says_so(env, monkeypatch):
+    from app import lists, services
+    path, paste, mine = _lists(env, monkeypatch)
+    assert paste(" \n--\n")["say"] == lists.NO_PLACES and paste("here are a few more!")["say"] == lists.NO_PLACES
+    assert paste("Tatte\n" * 1001)["say"] == lists.TOO_LONG
+    def broken(numbered, before=""):
+        if before:
+            raise RuntimeError("no credit")
+        return "0 | place | Tatte | | |"
+    monkeypatch.setattr(services, "sort_lines", broken)
+    assert paste("Tatte\n" * 60)["say"] == lists.TROUBLE and not mine()
+
+
+def test_places_without_a_city_wait_for_one(env, monkeypatch):
+    path, paste, mine = _lists(env, monkeypatch)
+    paste("Boston\nDinner\nThe Hawthorne")
+    r = paste("Coffee\nTatte\nLucali")
+    assert r["city"] == "-" and r["ask"] and "Which city?" in env.client.get(path + "/lists").text
+    assert env.client.post(path + "/lists/city", data={"city": "boston"}).json()["city"] == "Boston"  # the one they have
+    assert {p["city"] for p in mine().values()} == {"Boston"}
+    assert env.client.get(path + "/lists?city=-", follow_redirects=False).status_code == 302
+
+
+def test_a_place_can_be_moved_and_removed(env, monkeypatch):
+    path, paste, mine = _lists(env, monkeypatch)
+    paste()
+    act = lambda name, what, **f: env.client.post(f"{path}/lists/place/{ids[name]}/{what}", data=f)
+    ids = {n: p["id"] for n, p in mine().items()}
+    act("Lucali", "move", to="Date night")
+    assert mine()["Lucali"]["lists"] == ["Date night"] and 'data-list="Date night"' in env.client.get(path + "/lists?city=New York").text
+    act("Lucali", "remove")
+    assert "Lucali" not in mine()
+    act("Lucali", "remove", undo="1")
+    assert "Lucali" in mine()
+    other = env.client.post("/app/start", data={"text": "hi"}, follow_redirects=False).headers["location"].split("?")[0]
+    assert other != path and env.client.post(f"{other}/lists/place/{ids['Lucali']}/remove").status_code == 404  # only their own
+    assert "Lucali" not in env.client.get(other + "/lists/find?q=lucali").text
+
+
+def test_search_in_my_lists_looks_at_names_not_notes(env, monkeypatch):
+    path, paste, _ = _lists(env, monkeypatch)
+    paste()
+    find = lambda q: env.client.get(path + "/lists/find", params={"q": q}).text
+    assert "Neptune Oyster" in find("nept") and "Boston" in find("bos")
+    assert find("early") == find("zzz") == '<div class="none">Nothing by that name.</div>'
+
+
+def test_vouching_from_a_list_makes_the_card_and_marks_the_place(env, monkeypatch):
+    path, paste, mine = _lists(env, monkeypatch)
+    paste()
+    env.client.post(f"{path}/lists/place/{mine()['Neptune Oyster']['id']}/vouch", data={"to": "Simone", "note": "Sit at the bar"})
+    rec = env.db.q1("SELECT * FROM recs")
+    assert (rec["business"], rec["recipient_name"], rec["note"]) == ("Neptune Oyster", "Simone", "Sit at the bar")
+    assert "Send to Simone" in env.client.get(path).text or "Send to Simone" in env.client.get(path + "/log").text
+    seal = lambda: "You vouched for it" in env.client.get(path + "/lists?city=Boston").text
+    assert not seal()  # only once it's sent
+    env.client.post(f"{path}/shared/{rec['id']}")
+    assert seal()
+
+
+def test_what_a_list_says_cannot_break_the_page(env, monkeypatch):
+    path, paste, _ = _lists(env, monkeypatch, {"script": ["place | <script>alert(1)</script> | | |"], "Bo<": ["heading | Bo</script><b> |"]})
+    paste("Bo</script><b>\n<script>alert(1)</script>")
+    for page in (path + "/lists", path + "/lists?city=Bo</script><b>", path + "/lists/find?q=script"):
+        text = env.client.get(page).text
+        assert "<script>alert" not in text and "Bo</script>" not in text
+
+
+def test_new_york_includes_its_boroughs(env):
+    from app import services
+    place = {"name": "Lucali", "address": "575 Henry St, Brooklyn, NY 11231, USA", "area": "Carroll Gardens", "city": "Brooklyn"}
+    assert services.right_area("New York", place) and not services.right_area("Boston", place)
+
+
+def test_my_lists_is_next_to_vouched_and_received(env, monkeypatch):
+    path, _, _ = _lists(env, monkeypatch)
+    assert f'href="{path}/lists">My Lists</a>' in env.client.get(path + "/recs").text

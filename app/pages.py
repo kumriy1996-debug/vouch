@@ -117,9 +117,10 @@ def cats_of(items):
 # ---------------------------------------------------------------- html pieces
 
 # Light or black, whichever the phone is set to. In black, white is kept for the main button; the rest is grey. Every color on every page comes from here.
+BLACK = "--bg:#000;--chat:#000;--card:#1C1C1E;--inset:#2C2C2E;--menu:#2C2C2E;--field:#1C1C1E;--fill:#2C2C2E;--raised:#48484A;--line:#2C2C2E;--ink:#E5E5EA;--on-ink:#111;--mark:#3A3A3C;--on-mark:#E5E5EA;--title:600;--soft:#D1D1D6;--grey:#98989D;--face:#3A3A3C"
 THEME = """
 :root{color-scheme:light dark;--bg:#FFF;--chat:#F5F5F7;--card:#FFF;--inset:#F5F5F7;--menu:#FFF;--field:#F5F5F7;--fill:#F2F2F4;--raised:#FFF;--line:#E5E5EA;--ink:#111;--on-ink:#FFF;--mark:#111;--on-mark:#FFF;--title:700;--soft:#3A3A3C;--grey:#6E6E73;--face:#E8E4DE}
-@media (prefers-color-scheme:dark){:root{--bg:#000;--chat:#000;--card:#1C1C1E;--inset:#2C2C2E;--menu:#2C2C2E;--field:#1C1C1E;--fill:#2C2C2E;--raised:#48484A;--line:#2C2C2E;--ink:#E5E5EA;--on-ink:#111;--mark:#3A3A3C;--on-mark:#E5E5EA;--title:600;--soft:#D1D1D6;--grey:#98989D;--face:#3A3A3C}
+@media (prefers-color-scheme:dark){:root{""" + BLACK + """}
 .face{background:#3A3A3C!important}}
 """
 
@@ -137,7 +138,7 @@ a{color:var(--ink);text-decoration:none}button,select{font:inherit;color:var(--i
 .brand{display:flex;align-items:center;gap:7px;font-size:16px;font-weight:var(--title);letter-spacing:-.02em}
 .seal{color:var(--on-mark);width:22px;height:22px;border-radius:11px;background:var(--mark);display:flex;align-items:center;justify-content:center}
 .av{width:32px;height:32px;border-radius:16px;background:var(--face);font-size:13px;font-weight:600;display:flex;align-items:center;justify-content:center;color:var(--ink)}
-.seg{margin:20px 20px 0;padding:3px;background:var(--fill);border-radius:12px;display:grid;grid-template-columns:1fr 1fr}
+.seg{margin:20px 20px 0;padding:3px;background:var(--fill);border-radius:12px;display:grid;grid-auto-flow:column;grid-auto-columns:1fr}
 .seg a{height:34px;border-radius:9px;font-size:14px;font-weight:500;color:var(--grey);display:flex;align-items:center;justify-content:center}
 .seg a.on{background:var(--raised);box-shadow:0 1px 2px rgba(0,0,0,.08);font-weight:600;color:var(--ink)}
 .city{margin:22px 20px 0;padding:0;border:none;background:none;align-self:flex-start;text-align:left;display:inline-flex;align-items:center;gap:8px;font-size:34px;font-weight:var(--title);letter-spacing:-.035em;line-height:1.1}
@@ -329,7 +330,7 @@ def recs_page(u, base_url, p, received=False, root=None, back=""):
     share = share_bar(base_url + link(f"/l/{u['share_token']}", city=now["city"], area=area, cat=cat)) if shown and not (received or q) else ""
     find = f'<form class="find" role="search" action="{e(base)}">{LENS}<input type="search" id="q" name="q" value="{e(q)}" placeholder="Place, friend or city" aria-label="Search your recs" autocomplete="off" autocorrect="off" enterkeyhint="search"></form>'
     body = f"""<div class="top">{brand}<div class="seal">{CHECK}</div>vouch{"</a>" if back else "</div>"}<div class="av">{e((u["name"] or "?")[0].upper())}</div></div>
-<nav class="seg" id="tabs">{tab("Vouched", len(vouched), root, not received)}{tab("Received", len(got), root + "/received", received)}</nav>
+<nav class="seg" id="tabs">{tab("Vouched", len(vouched), root, not received)}{tab("Received", len(got), root + "/received", received)}{f'<a href="{e(back)}/lists">My Lists</a>' if back else ""}</nav>
 <div id="place">{f'<button class="city" onclick="filter.showModal()" aria-label="{e(city)}, change">{e(area or city)}{CHEVRON}</button>' if items else ""}</div>{find if everything or other else ""}
 <div id="found">{top_html(items, city, area, cat, frm, q, base, received) if items else ""}<div class="list">{rows or f'<div class="empty">{empty}</div>'}</div>{share}</div>
 <script>{MORE}{FIND}</script>"""

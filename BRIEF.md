@@ -133,7 +133,7 @@ Why this and not a joker: warm chatbots do a little better than blunt ones, but 
 ## The Vouch app (Home Screen web app, no WhatsApp needed)
 How Vouch runs in the pilot, on any phone, with no WhatsApp and no sign-up. **Nobody is asked for anything before they've got something out of Vouch.**
 
-**Everything happens in one chat with Vouch**, like texting a personal assistant (reference: instinct.com). The recs page is the only other screen.
+**Everything happens in one chat with Vouch**, like texting a personal assistant (reference: instinct.com). The recs page and My Lists are the only other screens.
 
 **Sender**
 1. Opens `<PUBLIC_BASE_URL>/app`. One line says what Vouch is: "Send a friend somewhere you love. I’ll tell you when they love it." They type or say "V&O on Newbury for Alexandra, ask for Bona".
@@ -165,6 +165,15 @@ How Vouch runs in the pilot, on any phone, with no WhatsApp and no sign-up. **No
 
 **Recs page.** Made for thousands of recs. Two tabs with counts, **Vouched** and **Received**, then the city, one search field ("Place, friend or city", it finds as you type and the tabs count what's in each) and the kinds of place (only when there's a choice to make). A row is a photo, a name and who went. The area shows only when two places share a name; Received also says "from Simone". The icon opens the filters: City, Neighborhood, Type, and Sent to (or From), where you type the friend's name. A picked friend is a chip you tap to remove. Rows load 40 at a time as you scroll. No match: "Nothing by that name." **Share this list** shares what's showing. It opens on all places (or the city, if they're all in one), so the list matches the count. Only kinds, neighborhoods and friends found there are offered, and with a friend picked, only their kinds, and the rows don't repeat "from Simone", and a filter that would leave the page empty is dropped: an empty page looks like lost recs. Recs a browser opened before its owner started their own Vouch are in Received from the start.
 
+**My Lists** (riya, Dec 28). The places people already keep in Notes or got from an AI chat, brought in by pasting them. A third tab next to Vouched and Received, in the app only, never on a shared list. **Saved is not vouched**: nothing here counts as a rec until they vouch for it.
+- Imported as it is, with no Google lookup. Their own headings come first: a city is a city, anything else ("Dinner", "Date night") is a list. Only places without a heading are sorted by Claude, into Restaurants, Coffee, Bars, Bakeries, Shops, Hotels or Sights. If it isn't sure, the place is just in the city, under All. A name or note Claude didn't find in their text is never used; a line it missed is kept as written.
+- Every city, the most places first. In a city, A to Z ("The Hawthorne" is under H), their lists as filters, and a search that looks at names only. From 40 places on, the alphabet is down the side: tap or slide.
+- Places with no city wait at the top until they say which one.
+- Pasting the same list again adds only what's new. A paste and a removal can be undone.
+- "Vouch for it" asks who for, with their own note ready to edit, and goes on in the chat with the usual card. Once it's sent, the place has a check.
+- Private: friends don't see it. Google Maps files, and lists on friends' profiles, come later.
+- Always black, whatever the phone is set to. City names and titles are in a serif (Source Serif 4), the rest in the phone's own font (Geist where it isn't Apple's). No pictures or maps.
+
 **When Vouch asks "Did you make it?"** The kind of place sets the timing. If they use Vouch, it asks them in their own chat. It can't text the others, so it gives the sender a ready-made text: "Has Alexandra been to V&O Salon?" **Ask Alexandra**.
 - 7 days for restaurants, coffee and bars, 30 for the rest, saved or not. After "Not yet", the same wait again. At most two nudges from the sender per rec.
 - If a friend who saved it leaves an email, Vouch reminds them once, after 30 days.
@@ -182,8 +191,8 @@ How Vouch runs in the pilot, on any phone, with no WhatsApp and no sign-up. **No
 - A rec is a real card: photo, who vouched, the name in 22 bold, kind of place and address, then their own words. Once sent it becomes "Sent to Alexandra Zaoui" with the place inside. "Good call." is a card with the verified count.
 - What a friend did is a small line in the middle: "**Alexandra opened your rec** · V&O Salon". One per rec, always the latest.
 - Quick replies are white, full width and equal. The only black button is the main one on the card.
-- **Light or black, whichever the phone is set to** (riya, Dec 27). Same layout, only the colors change. In black, only the main button is light: bubbles, seals and the mic are dark grey, because riya found white bubbles too bold. Every color is a variable in `THEME` in `app/pages.py`; never write one straight into a rule.
-- Inter everywhere. 15 to read, 13 for small print, 22 for a place, 34 for the city on the recs page.
+- **Light or black, whichever the phone is set to** (riya, Dec 27), except My Lists, which is always black. Same layout, only the colors change. In black, only the main button is light: bubbles, seals and the mic are dark grey, because riya found white bubbles too bold. Every color is a variable in `THEME` in `app/pages.py`; never write one straight into a rule.
+- Inter everywhere but My Lists. 15 to read, 13 for small print, 22 for a place, 34 for the city on the recs page.
 - In the chat, a rec without a photo simply has none. Recs made before the Google key was set are looked up once, and only a sure match is used.
 
 App copy:
@@ -197,6 +206,9 @@ App copy:
 - Trouble: "Give me a place and a person. I’ll take it from there." / "I can’t hear voice notes yet. Type it for now." / "That one got away from me. Send it again?"
 - Voice: "That was quick. Tap the mic, talk, then tap the arrow." / "I didn’t hear anything. Try again, a little closer." / "I can’t hear you yet. Allow the microphone for this page, or type it." / "This browser can’t record. Type it instead."
 - Empty lists: "Nothing here yet. I’m listening." / "Nothing yet. Good friends are on it."
+- My Lists, empty: "Bring the lists you already have." "Your friends don’t see them." **Add a list** / the box: "Paste it here, from Notes or an AI chat." **Add**, "Reading it", then "Added 62 places" Undo, or "Already in My Lists"
+- My Lists, a place: **Vouch for it**, "Move" or "Add to a list", "Which city?", "Remove", "Google Maps" / "Who’s Oleana for?" "In your words", "Their name" / "Where does Oleana go?" "New list" / "Where are these?" "The city" / "Moved to Dinner", "Added to Boston", "Removed" Undo
+- My Lists, trouble: "I don’t see any places in that." / "That’s a lot, even for me. Paste it in two halves." (over 1,000 lines) / "That one got away from me. Try again?"
 - Home Screen hint (iPhone, in Safari only): "Keep me close: Share, then Add to Home Screen."
 - Emails: "Your Vouch link", "Did you make it to V&O Salon?", "Still want to try V&O Salon?", "Alexandra went to V&O Salon". Each ends with a "Stop emails" link.
 
@@ -220,6 +232,7 @@ app/bot.py       the conversation: understand → find person → send → opens
 app/services.py  outside world: Claude (understanding), Google Places, Twilio, speech-to-text
 app/tryout.py    the /try test chat page
 app/webapp.py    the Vouch app (/app): Home Screen web app, sends through your own share sheet
+app/lists.py     My Lists: reads a pasted list, and its pages
 app/pages.py     the web pages (plain server-rendered HTML + CSS, design principles applied)
 app/db.py        SQLite tables: users, contacts, recs, pending, messages, events
 tests/           full-flow tests with fake services (pytest -q)
