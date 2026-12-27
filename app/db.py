@@ -67,6 +67,12 @@ CREATE TABLE IF NOT EXISTS shared_lists (  -- what friends may see in My Lists. 
     list TEXT,                       -- '' is the whole city
     PRIMARY KEY (owner, city, list)
 );
+CREATE TABLE IF NOT EXISTS my_lists (  -- the order of a list, and the lists that would be lost without their places. Which places: saved_places.lists.
+    owner TEXT, city TEXT, list TEXT,
+    places TEXT,                     -- JSON: [place id, when it was added to this list], in order
+    made_at TEXT,                    -- when they made it by hand
+    PRIMARY KEY (owner, city, list)
+);
 CREATE INDEX IF NOT EXISTS saved_owner ON saved_places(owner, city);
 CREATE INDEX IF NOT EXISTS recs_sender ON recs(sender, created_at);
 CREATE INDEX IF NOT EXISTS recs_recipient ON recs(recipient, created_at);
@@ -136,6 +142,12 @@ def q1(sql, args=()):
 def x(sql, args=()):
     with closing(conn()) as c, c:
         return c.execute(sql, args).lastrowid
+
+
+def many(sql, rows):
+    """The same change for each of these, all or none."""
+    with closing(conn()) as c, c:
+        c.executemany(sql, rows)
 
 
 # ---------------------------------------------------------------- users

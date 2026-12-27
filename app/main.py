@@ -588,9 +588,24 @@ def app_lists_delete(token: str, city: str = Form(""), list: str = Form("")):
 
 
 @app.post("/app/u/{token}/lists/restore")
-def app_lists_restore(token: str, city: str = Form(""), list: str = Form(""), ids: str = Form(""), shared: str = Form("")):
-    lists.restore(_app_user(token)["phone"], city, list, ids.split(), json.loads(shared or "[]"))
+def app_lists_restore(token: str, city: str = Form(""), was: str = Form(...), batch: str = Form("")):
+    lists.restore(_app_user(token)["phone"], city, json.loads(was), batch)
     return {"ok": True}
+
+
+@app.get("/app/u/{token}/lists/pick", response_class=HTMLResponse)
+def app_lists_pick(token: str, city: str = "", list: str = ""):
+    return lists.pick_rows(_app_user(token)["phone"], city, list)
+
+
+@app.post("/app/u/{token}/lists/put")
+def app_lists_put(token: str, city: str = Form(""), ids: str = Form(""), to: str = Form("[]"), off: str = Form("[]"), lists_: str = Form("[]", alias="lists"), new: str = Form("")):
+    return lists.put(_app_user(token)["phone"], city, ids.split(), json.loads(to), json.loads(off), json.loads(lists_), bool(new))
+
+
+@app.post("/app/u/{token}/lists/edit")
+def app_lists_edit(token: str, city: str = Form(""), list: str = Form(""), to: str = Form(""), order: str = Form(""), out: str = Form("")):
+    return lists.edit(_app_user(token)["phone"], city, list, to, order.split(), set(out.split()))
 
 
 @app.post("/app/u/{token}/lists/undo")
@@ -610,9 +625,7 @@ def app_lists_place(token: str, place_id: int, what: str, to: str = Form(""), ci
     u = _app_user(token)
     if not lists.place(u["phone"], place_id):
         raise HTTPException(404)
-    if what == "move":
-        lists.move(u["phone"], place_id, to)
-    elif what == "kind":
+    if what == "kind":
         lists.set_kind(u["phone"], place_id, to)
     elif what == "city":
         city = lists.set_city(u["phone"], city, place_id)
