@@ -101,10 +101,10 @@ def cats_of(items):
 
 # ---------------------------------------------------------------- html pieces
 
-# Light or black, whichever the phone is set to. Every color on every page comes from here.
+# Light or black, whichever the phone is set to. In black, white is kept for the main button; the rest is grey. Every color on every page comes from here.
 THEME = """
-:root{color-scheme:light dark;--bg:#FFF;--chat:#F5F5F7;--card:#FFF;--inset:#F5F5F7;--field:#F5F5F7;--fill:#F2F2F4;--raised:#FFF;--line:#E5E5EA;--ink:#111;--on-ink:#FFF;--soft:#3A3A3C;--grey:#6E6E73;--face:#E8E4DE}
-@media (prefers-color-scheme:dark){:root{--bg:#000;--chat:#000;--card:#1C1C1E;--inset:#2C2C2E;--field:#1C1C1E;--fill:#2C2C2E;--raised:#48484A;--line:#2C2C2E;--ink:#F5F5F7;--on-ink:#111;--soft:#D1D1D6;--grey:#98989D;--face:#3A3A3C}
+:root{color-scheme:light dark;--bg:#FFF;--chat:#F5F5F7;--card:#FFF;--inset:#F5F5F7;--field:#F5F5F7;--fill:#F2F2F4;--raised:#FFF;--line:#E5E5EA;--ink:#111;--on-ink:#FFF;--mark:#111;--on-mark:#FFF;--title:700;--soft:#3A3A3C;--grey:#6E6E73;--face:#E8E4DE}
+@media (prefers-color-scheme:dark){:root{--bg:#000;--chat:#000;--card:#1C1C1E;--inset:#2C2C2E;--field:#1C1C1E;--fill:#2C2C2E;--raised:#48484A;--line:#2C2C2E;--ink:#E5E5EA;--on-ink:#111;--mark:#3A3A3C;--on-mark:#E5E5EA;--title:600;--soft:#D1D1D6;--grey:#98989D;--face:#3A3A3C}
 .face,.person span:not(.all){background:#3A3A3C!important}}
 """
 BAR_COLOR = '<meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme:light)"><meta name="theme-color" content="#000000" media="(prefers-color-scheme:dark)">'
@@ -113,21 +113,21 @@ CSS = THEME + """
 a{color:var(--ink);text-decoration:none}button,select{font:inherit;color:var(--ink);cursor:pointer}
 .wrap{max-width:430px;margin:0 auto;min-height:100vh;display:flex;flex-direction:column;padding-bottom:110px}
 .top{display:flex;align-items:center;justify-content:space-between;padding:22px 20px 0}
-.brand{display:flex;align-items:center;gap:7px;font-size:16px;font-weight:700;letter-spacing:-.02em}
-.seal{color:var(--on-ink);width:22px;height:22px;border-radius:11px;background:var(--ink);display:flex;align-items:center;justify-content:center}
+.brand{display:flex;align-items:center;gap:7px;font-size:16px;font-weight:var(--title);letter-spacing:-.02em}
+.seal{color:var(--on-mark);width:22px;height:22px;border-radius:11px;background:var(--mark);display:flex;align-items:center;justify-content:center}
 .me{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--grey)}.me b{color:var(--ink);font-weight:600}
 .av{width:32px;height:32px;border-radius:16px;background:var(--face);font-size:13px;font-weight:600;display:flex;align-items:center;justify-content:center;color:var(--ink)}
 .seg{margin:20px 20px 0;padding:3px;background:var(--fill);border-radius:12px;display:grid;grid-template-columns:1fr 1fr}
 .seg a{height:34px;border-radius:9px;font-size:14px;font-weight:500;color:var(--grey);display:flex;align-items:center;justify-content:center}
 .seg a.on{background:var(--raised);box-shadow:0 1px 2px rgba(0,0,0,.08);font-weight:600;color:var(--ink)}
-.city{margin:22px 20px 0;padding:0;border:none;background:none;align-self:flex-start;text-align:left;display:inline-flex;align-items:center;gap:8px;font-size:34px;font-weight:700;letter-spacing:-.035em;line-height:1.1}
+.city{margin:22px 20px 0;padding:0;border:none;background:none;align-self:flex-start;text-align:left;display:inline-flex;align-items:center;gap:8px;font-size:34px;font-weight:var(--title);letter-spacing:-.035em;line-height:1.1}
 .people{display:flex;gap:14px;padding:16px 20px 0;overflow:hidden}
 .person{display:flex;flex-direction:column;align-items:center;gap:5px;width:52px;font-size:12px;font-weight:500;color:var(--grey)}
 .person span{width:44px;height:44px;border-radius:22px;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:600;color:var(--ink)}
-.person .all{background:var(--ink);color:var(--on-ink)}.person.on{color:var(--ink);font-weight:600}.person.on span{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--ink)}
+.person .all{background:var(--mark);color:var(--on-mark)}.person.on{color:var(--ink);font-weight:600}.person.on span{box-shadow:0 0 0 2px var(--bg),0 0 0 3.5px var(--grey)}
 .chips{display:flex;gap:6px;padding:14px 20px 0;flex-wrap:wrap}
 .chip{flex-shrink:0;border:none;height:34px;padding:0 12px;border-radius:17px;background:var(--fill);font-size:13px;font-weight:500;display:flex;align-items:center}
-.chip.on{background:var(--ink);color:var(--on-ink);font-weight:600}
+.chip.on{background:var(--mark);color:var(--on-mark);font-weight:600}
 .chip.icon{width:34px;padding:0;justify-content:center}
 .list{padding:14px 20px 0}
 .row{display:flex;align-items:center;gap:12px;padding:9px 0;border-top:1px solid var(--line)}
@@ -143,7 +143,7 @@ a{color:var(--ink);text-decoration:none}button,select{font:inherit;color:var(--i
 .btn{flex-grow:1;height:50px;border-radius:25px;border:none;background:var(--ink);color:var(--on-ink);font:600 16px Inter,-apple-system,sans-serif;cursor:pointer}
 .toast{position:fixed;left:50%;bottom:110px;transform:translateX(-50%);width:calc(min(430px,100%) - 40px);background:var(--ink);color:var(--on-ink);border-radius:14px;padding:12px 14px;font-size:14px;font-weight:600;display:none}
 .toast small{display:block;font-weight:400;opacity:.7;font-size:13px;margin-top:2px}
-h1.list-title{margin:28px 20px 0;font-size:34px;font-weight:700;letter-spacing:-.035em;line-height:1.1}
+h1.list-title{margin:28px 20px 0;font-size:34px;font-weight:var(--title);letter-spacing:-.035em;line-height:1.1}
 .by{margin:10px 20px 0;font-size:15px;color:var(--grey)}
 dialog{background:var(--card);width:100%;max-width:480px;margin:auto auto 0;border:none;border-radius:32px 32px 0 0;padding:20px 24px calc(env(safe-area-inset-bottom) + 24px);color:var(--ink)}
 dialog::backdrop{background:rgba(0,0,0,.28)}
