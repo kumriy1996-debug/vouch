@@ -346,13 +346,18 @@ def test_only_an_answer_to_a_question_is_read_with_what_came_before(env, monkeyp
     assert read == ["V&O", "V&O Sam", "what do you do"]
 
 
-def test_voice_notes_know_your_friends_names(monkeypatch):
+def test_voice_notes_know_friends_names_and_survive_a_retired_model(monkeypatch):
     from app import services
-    sent = {}
+    tried = []
+
+    def post(url, headers, files, data, timeout):
+        tried.append(data)
+        gone = data["model"] == "whisper-1"
+        return type("R", (), {"status_code": 404 if gone else 200, "text": "", "raise_for_status": lambda self: None, "json": lambda self: {"text": " hi "}})()
     monkeypatch.setattr(services, "OPENAI_API_KEY", "k")
-    monkeypatch.setattr(services.httpx, "post", lambda url, headers, files, data, timeout: sent.update(data) or type("R", (), {"raise_for_status": lambda self: None, "json": lambda self: {"text": " hi "}})())
-    assert services.transcribe(b"x", "audio/mp4", names=["Alexandra Zaoui", "S<a>m"]) == "hi"
-    assert sent["keywords[]"] == ["Alexandra Zaoui", "S a m"] and "place" in sent["prompt"]
+    monkeypatch.setattr(services.httpx, "post", post)
+    assert services.transcribe(b"x", "audio/mp4", names=["Alexandra Zaoui"]) == "hi"
+    assert [d["model"] for d in tried] == ["whisper-1", "gpt-transcribe"] and "Alexandra Zaoui" in tried[0]["prompt"]
 
 
 def test_photos_are_remembered_by_the_browser(env, monkeypatch):

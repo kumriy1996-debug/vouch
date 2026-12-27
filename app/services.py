@@ -7,7 +7,6 @@ import base64
 import json
 import logging
 import os
-import re
 from urllib.parse import quote_plus
 
 import httpx
@@ -18,8 +17,9 @@ ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "")
 CLAUDE_MODEL = os.environ.get("CLAUDE_MODEL", "claude-sonnet-5-5")
 GOOGLE_MAPS_API_KEY = os.environ.get("GOOGLE_MAPS_API_KEY", "")
 OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "")
-TRANSCRIBE_MODEL = os.environ.get("TRANSCRIBE_MODEL", "gpt-transcribe")
-VOICE_HINT = "Someone recommending a place, such as a restaurant, cafe, bar, shop or hair salon, to a friend by name. Spell the names of real places correctly."
+# Tried in order. whisper-1 heard place names better in our tests, but OpenAI turns it off on February 26, 2027.
+TRANSCRIBE_MODELS = ("whisper-1", "gpt-transcribe")
+VOICE_HINT = "Someone recommending a place, such as a restaurant, cafe, bar, shop or hair salon, to a friend."
 # Email (resend.com), optional. Until both are set, Vouch never asks anyone for an email address.
 RESEND_API_KEY = os.environ.get("RESEND_API_KEY", "")
 EMAIL_FROM = os.environ.get("EMAIL_FROM", "")  # e.g. Vouch <hello@yourdomain.com>, on a domain verified in Resend
@@ -273,9 +273,14 @@ def transcribe(audio, content_type, names=()):
     if not OPENAI_API_KEY:
         return None
     ext = "ogg" if "ogg" in content_type else content_type.split("/")[-1]
-    r = httpx.post("https://api.openai.com/v1/audio/transcriptions",
-                   headers={"Authorization": f"Bearer {OPENAI_API_KEY}"},
-                   files={"file": (f"note.{ext}", audio, content_type)}, data={"model": TRANSCRIBE_MODEL, "prompt": VOICE_HINT, "keywords[]": [re.sub(r"[<>\r\n]", " ", n) for n in names]}, timeout=120)
+    hint = VOICE_HINT + (" Friends: " + ", ".join(names) + "." if names else "")
+    for model in TRANSCRIBE_MODELS:
+        r = httpx.post("https://api.openai.com/v1/audio/transcriptions",
+                       headers={"Authorization": f"Bearer {OPENAI_API_KEY}"},
+                       files={"file": (f"note.{ext}", audio, content_type)}, data={"model": model, "prompt": hint}, timeout=120)
+        if r.status_code not in (400, 403, 404):  # those can mean the model is gone: try the next one
+            break
+        log.warning("%s could not transcribe: %s", model, r.text[:200])
     r.raise_for_status()
     return r.json().get("text", "").strip()
 
