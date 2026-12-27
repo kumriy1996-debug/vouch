@@ -1368,7 +1368,7 @@ def test_asking_answers_only_from_their_own_lists(env, monkeypatch):
     path, paste, _ = _lists(env, monkeypatch)
     paste()
     asked = []
-    monkeypatch.setattr(services, "pick", lambda q, places, n: asked.append((q, places)) or [i for i, p in enumerate(places) if "Neptune" in p or "Lucali" in p])
+    monkeypatch.setattr(services, "pick", lambda q, places: asked.append((q, places)) or [i for i, p in enumerate(places) if "Neptune" in p or "Lucali" in p])
     page = env.client.get(path + "/lists/ask", params={"q": "somewhere to celebrate", "city": "Boston"}).text
     assert "Neptune Oyster" in page and "Lucali" not in page and len(asked[0][1]) == 3  # Boston only
     monkeypatch.setattr(services, "interpret", lambda text, **k: {"intent": "find_rec", "location_hint": "Boston" if "Boston" in text + k.get("earlier", "") else "", "category": ""})
@@ -1389,3 +1389,76 @@ def test_a_question_that_fails_says_so(env, monkeypatch):
         raise RuntimeError("no credit")
     monkeypatch.setattr(services, "pick", broken)
     assert lists.TROUBLE in env.client.get(path + "/lists/ask?q=dinner").text
+
+
+def test_a_list_can_be_named_and_added_inside_a_city(env, monkeypatch):
+    path, paste, mine = _lists(env, monkeypatch)
+    paste("Boston\nDinner\nNeptune Oyster")
+    add = lambda text, **f: env.client.post(path + "/lists/paste", data={"text": text, **f}).json()
+    assert add("Tatte", called="Sunday mornings", city="Boston")["city"] == "Boston"
+    assert (mine()["Tatte"]["city"], mine()["Tatte"]["lists"]) == ("Boston", ["Sunday mornings"])
+    add("Dinner\nThe Hawthorne", called="Boston favorites")  # their own heading, and the city from the name
+    assert (mine()["The Hawthorne"]["city"], mine()["The Hawthorne"]["lists"]) == ("Boston", ["Dinner"])
+
+
+def _sofia(env, monkeypatch):
+    """Riya, and a friend with lists of her own. Sofia once sent Riya a rec."""
+    path, paste, mine = _lists(env, monkeypatch, {**SAID, "Septime": ["place | Septime | ask for the counter | Restaurants |"], "Paris": ["heading | Paris |"]})
+    sofia = env.client.post("/app/start", data={"text": "hi"}, follow_redirects=False).headers["location"].split("?")[0]
+    me, her = (env.db.q1("SELECT phone FROM users WHERE token=?", (p.split("/")[-1],))["phone"] for p in (path, sofia))
+    env.db.x("UPDATE users SET name='Sofia Lund' WHERE phone=?", (her,))
+    env.client.post(sofia + "/lists/paste", data={"text": "Paris\nCoffee\nTatte\nDinner\nSeptime: ask for the counter"})
+    env.client.post(sofia + "/lists/paste", data={"text": "Boston\nThe Hawthorne"})
+    befriend = lambda: env.db.new_rec(sender=her, recipient=me, recipient_name="Riya", business="Oleana", city="Boston", area="", address="Boston", category="Restaurant",
+                                      maps_url="https://m", place_id="po", photo_name="", note="The patio.", checkin_due="")
+    see = lambda: "".join(env.client.get(path + "/lists", params={"of": n, "city": c}).text for n in (1, 2) for c in ("Paris", "Boston"))
+    share = lambda name, yes="1": env.client.post(sofia + "/lists/share", data={"city": "Paris", "list": name, "yes": yes})
+    return path, paste, mine, befriend, see, share
+
+
+def test_friends_see_only_the_lists_opened_to_them(env, monkeypatch):
+    path, _, _, befriend, see, share = _sofia(env, monkeypatch)
+    share("")
+    assert "Septime" not in see()  # not a friend
+    share("", "")
+    befriend()
+    assert "Oleana" in see() and "Septime" not in see() and "Tatte" not in see()  # what she vouched for to them, no lists
+    share("Dinner")
+    page = see()
+    assert "Septime" in page and "Tatte" not in page and "The Hawthorne" not in page and "counter" not in page  # one list, no notes
+    share("")
+    assert "Tatte" in see() and "The Hawthorne" not in see()
+    share("", ""), share("Dinner", "")
+    assert "Septime" not in see() and ">Sofia<" in env.client.get(path + "/lists").text
+
+
+def test_saving_from_a_friend(env, monkeypatch):
+    path, _, mine, befriend, _, share = _sofia(env, monkeypatch)
+    hers = env.db.q1("SELECT id FROM saved_places WHERE name='Septime'")["id"]
+    save = lambda: env.client.post(path + "/lists/save", data={"ids": f"s{hers}"}).json()
+    befriend()
+    assert save()["n"] == 0  # not hers to see yet, whatever is asked for
+    share("Dinner")
+    r = save()
+    assert r["n"] == 1 and save()["n"] == 0
+    p = mine()["Septime"]
+    assert (p["city"], p["lists"], p["source"], p["note"]) == ("Paris", ["Dinner"], "Sofia", "")
+    env.client.post(path + "/lists/undo", data={"batch": r["batch"]})
+    assert not mine()
+
+
+def test_asking_for_a_friends_list_or_their_own(env, monkeypatch):
+    from app import services
+    path, paste, _, befriend, _, share = _sofia(env, monkeypatch)
+    paste("Paris\nCoffee\nLucali")
+    befriend(), share("")
+    seen = []
+    monkeypatch.setattr(services, "pick", lambda q, places: seen.append([p.split(" | ")[0] for p in places]) or list(range(len(places))))
+    ask = lambda q, **f: env.client.get(path + "/lists/ask", params={"q": q, **f}).text and sorted(seen[-1])
+    assert ask("find me alll the cafes in paris from Sofia'ss list") == ["Septime", "Tatte"]
+    assert ask("cafes in paris from my list") == ["Lucali"]
+    assert ask("all the cafes in Paris") == ["Lucali", "Septime", "Tatte"]
+    assert "from Sofia" in env.client.get(path + "/lists/ask", params={"q": "cafes in paris"}).text
+    monkeypatch.setattr(services, "interpret", lambda text, **k: {"intent": "find_rec", "location_hint": "Paris", "category": "Coffee"})
+    env.client.post(path + "/say", data={"text": "cafes in Paris from Sofia’s list"})
+    assert "From Sofia’s lists" in env.client.get(path + "/log").text

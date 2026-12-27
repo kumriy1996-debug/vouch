@@ -172,11 +172,13 @@ How Vouch runs in the pilot, on any phone, with no WhatsApp and no sign-up. **No
 - **More than Notes** (riya, Dec 28: "there is no difference between this list vs. just having in my notes app… it should be doing a lot more"). Three things Notes can't do:
   - Been or want to try: a circle on every place, one tap. "Want to try" and "Been" filter by it. Been is still not vouched. A place they vouched for counts as been.
   - Friends: a place a friend vouched for shows the friend's initial, and "Simone vouched for it" when it's open.
-  - Ask: the search answers questions too ("date night with a patio"), and so does the chat. Claude picks only from places they saved, friends' vouched ones first, and says nothing of its own about them. In the chat, recs from friends come before places from their lists. If they have lists in several cities and don't say where: "Which city?"
+  - Ask: the search answers questions too ("date night with a patio"), and so does the chat. Plain words work: "find me all the cafes in Paris", "from my list", "from Sofia’s list" (riya, Dec 28). It answers by itself once nothing matches by name, or on Enter. Asked for all of something, it gives all of it; asked where to go, the best six. Claude picks only from places on these lists, friends' vouched ones first, and says nothing of its own about them. In the chat, recs from friends come before places from their lists. If they have lists in several cities and don't say where: "Which city?"
 - Photos, screenshots, PDF, Word, Excel, CSV and text files work too (riya, Dec 28): up to 20 at a time, picked, pasted or dropped. Claude copies out what a photo or PDF says, then it's sorted like any pasted list. The names of a CSV and of a sheet in Excel count as headings. The files aren't kept.
 - Pasting the same list again adds only what's new. A paste and a removal can be undone.
 - "Vouch for it" asks who for, with their own note ready to edit, and goes on in the chat with the usual card. Once it's sent, the place has a check.
-- Private: friends don't see it. The whole Google Maps export (a zip), and lists on friends' profiles, come later.
+- **Friends' lists** (riya, Dec 28). Private until they say otherwise: in a city, "Only you" opens "Who sees Boston?", for the whole city or the one list that's picked. Friends are people on Vouch they've sent a rec to, or had one from. Friends see the places, never the notes. Under their own cities is "Friends": each friend's lists, and the places that friend vouched for to them. A tap on + saves a place, or "Save all"; it keeps "From Sofia".
+- + is on every page. A list can have a name, for places whose own headings don't say. Inside a city, places with no city are taken to be there.
+- The whole Google Maps export (a zip), and lists on friends' profiles, come later.
 - Always black, whatever the phone is set to. City names and titles are in a serif (Source Serif 4), the rest in the phone's own font (Geist where it isn't Apple's). No pictures or maps.
 
 **When Vouch asks "Did you make it?"** The kind of place sets the timing. If they use Vouch, it asks them in their own chat. It can't text the others, so it gives the sender a ready-made text: "Has Alexandra been to V&O Salon?" **Ask Alexandra**.
@@ -211,9 +213,10 @@ App copy:
 - Trouble: "Give me a place and a person. I’ll take it from there." / "I can’t hear voice notes yet. Type it for now." / "That one got away from me. Send it again?"
 - Voice: "That was quick. Tap the mic, talk, then tap the arrow." / "I didn’t hear anything. Try again, a little closer." / "I can’t hear you yet. Allow the microphone for this page, or type it." / "This browser can’t record. Type it instead."
 - Empty lists: "Nothing here yet. I’m listening." / "Nothing yet. Good friends are on it."
-- My Lists, empty: "Bring the lists you already have." "Your friends don’t see them." **Add a list** / the box: "Paste it here, from Notes or an AI chat." **Add**, "Choose a photo or file", "Reading it", then "Added 62 places" Undo, or "Already in My Lists"
+- My Lists, empty: "Bring the lists you already have." "Your friends don’t see them unless you say so." **Add a list** / the box: "Paste it here, from Notes or an AI chat." **Add**, "Choose a photo or file", "Reading it", then "Added 62 places" Undo, or "Already in My Lists"
 - My Lists, a place: "Simone vouched for it", **Vouch for it**, "Move" or "Add to a list", "Which city?", "Remove", "Google Maps" / "Who’s Oleana for?" "In your words", "Their name" / "Where does Oleana go?" "New list" / "Where are these?" "City" / "Moved to Dinner", "Added to Boston", "Removed" Undo
-- My Lists, asking: "Search or ask", "Nothing by that name." **Ask me instead**, "Thinking", "Nothing on your lists for that." / in the chat, over a place: "From your lists"
+- My Lists, asking: "Search or ask", "Nothing by that name.", "Thinking", "Nothing on the lists for that." / in the chat, over a place: "From your lists"
+- My Lists, friends: "Only you" / "Friends see it" / "Who sees Boston?" "Friends are people you’ve sent a rec to, or had one from. They never see your notes." / "Friends" / "Save all" / **Save to My Lists**, "In My Lists", "Saved to My Lists" Undo / "From Sofia’s lists"
 - My Lists, been: "Want to try", "Been", "Nothing yet. Tap the circle once you’ve been.", "You’ve been to all of them."
 - My Lists, trouble: "I don’t see any places in that." / "That’s a lot, even for me. Paste it in two halves." (over 1,000 lines) / "I can’t open that one. Try a photo, PDF, Word, Excel or text file." / "That’s a lot, even for me. Try fewer at a time." / "That one got away from me. Try again?"
 - Home Screen hint (iPhone, in Safari only): "Keep me close: Share, then Add to Home Screen."
