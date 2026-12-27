@@ -4,7 +4,7 @@
 /me/<token>/received   What friends sent her
 /l/<share_token>?city=&cat=  A read-only list she can share ("my New York restaurants")
 
-Design rules live in BRIEF.md. Short version: black, white, grey; Inter; one primary button;
+Design rules live in BRIEF.md. Short version: black, white, grey, and marigold when a friend went; Inter; one primary button;
 no summaries or stats sentences; people's words over ours.
 """
 
@@ -29,7 +29,6 @@ CATEGORY_WORDS = [
 ]
 ALL_PLACES = "All places"
 PAGE = 40  # rows at a time
-FACE_COLORS = ["#DDE3E8", "#E3E8ED", "#ECE6EE", "#E8E4DE", "#E6EAE3", "#EEE7E1"]
 
 
 def bucket(category, business=""):
@@ -47,10 +46,6 @@ def e(s):
 
 def first(name):
     return (name or "").split()[0] if name else ""
-
-
-def face_color(name):
-    return FACE_COLORS[sum(map(ord, name or "x")) % len(FACE_COLORS)]
 
 
 # ---------------------------------------------------------------- data
@@ -116,12 +111,12 @@ def cats_of(items):
 
 # ---------------------------------------------------------------- html pieces
 
-# Light or black, whichever the phone is set to. In black, white is kept for the main button; the rest is grey. Every color on every page comes from here.
-BLACK = "--bg:#000;--chat:#000;--card:#1C1C1E;--inset:#2C2C2E;--menu:#2C2C2E;--field:#1C1C1E;--fill:#2C2C2E;--raised:#48484A;--line:#2C2C2E;--ink:#E5E5EA;--on-ink:#111;--mark:#3A3A3C;--on-mark:#E5E5EA;--title:600;--soft:#D1D1D6;--grey:#98989D;--face:#3A3A3C"
+# Light or black, whichever the phone is set to. In black, white is kept for the main button; the rest is grey. Marigold (--went) means one thing: a friend went. Every color on every page comes from here.
+BLACK = "--bg:#000;--chat:#000;--card:#1C1C1E;--inset:#2C2C2E;--menu:#2C2C2E;--field:#1C1C1E;--fill:#2C2C2E;--raised:#48484A;--line:#2C2C2E;--ink:#E5E5EA;--on-ink:#111;--mark:#3A3A3C;--on-mark:#E5E5EA;--title:600;--soft:#D1D1D6;--grey:#98989D;--face:#3A3A3C;--went:#FFBE3D;--on-went:#111"
 THEME = """
-:root{color-scheme:light dark;--bg:#FFF;--chat:#F5F5F7;--card:#FFF;--inset:#F5F5F7;--menu:#FFF;--field:#F5F5F7;--fill:#F2F2F4;--raised:#FFF;--line:#E5E5EA;--ink:#111;--on-ink:#FFF;--mark:#111;--on-mark:#FFF;--title:700;--soft:#3A3A3C;--grey:#6E6E73;--face:#E8E4DE}
-@media (prefers-color-scheme:dark){:root{""" + BLACK + """}
-.face{background:#3A3A3C!important}}
+:root{color-scheme:light dark;--bg:#FFF;--chat:#F5F5F7;--card:#FFF;--inset:#F5F5F7;--menu:#FFF;--field:#F5F5F7;--fill:#F2F2F4;--raised:#FFF;--line:#E5E5EA;--ink:#111;--on-ink:#FFF;--mark:#111;--on-mark:#FFF;--title:700;--soft:#3A3A3C;--grey:#6E6E73;--face:#E8E4DE;--went:#FFB92E;--on-went:#111}
+@media (prefers-color-scheme:dark){:root{""" + BLACK + """}}
+.seal.visited{background:var(--went);color:var(--on-went)}
 """
 
 
@@ -154,7 +149,7 @@ a{color:var(--ink);text-decoration:none}button,select{font:inherit;color:var(--i
 .tile{width:52px;height:52px;border-radius:12px;background:var(--fill);flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:600;color:var(--soft);object-fit:cover}
 .name{font-size:16px;font-weight:600;letter-spacing:-.01em}.sub{font-size:13px;color:var(--grey);margin-top:2px}
 .grow{flex-grow:1;min-width:0}
-.faces{display:flex;align-items:center;flex-shrink:0;margin-right:-2px}.face{width:24px;height:24px;border-radius:14px;border:2px solid var(--bg);box-sizing:content-box;font-size:11px;font-weight:600;display:flex;align-items:center;justify-content:center;margin-left:-9px}.face:first-child{margin-left:0}
+.faces{display:flex;align-items:center;flex-shrink:0;margin-right:-2px}.face{background:var(--went);color:var(--on-went);width:24px;height:24px;border-radius:14px;border:2px solid var(--bg);box-sizing:content-box;font-size:11px;font-weight:600;display:flex;align-items:center;justify-content:center;margin-left:-9px}.face:first-child{margin-left:0}
 .more{font-size:13px;font-weight:500;color:var(--grey);margin-left:5px}
 .dot{width:9px;height:9px;border-radius:5px;background:var(--ink);margin:0 6px}
 .empty{padding:40px 0;text-align:center;font-size:15px;color:var(--grey)}
@@ -251,7 +246,7 @@ def spot(item, city):
 
 
 def tick(label):
-    return f'<div class="seal" role="img" aria-label="{e(label)}">{CHECK}</div>'
+    return f'<div class="seal visited" role="img" aria-label="{e(label)}">{CHECK}</div>'
 
 
 def went(names):
@@ -260,7 +255,7 @@ def went(names):
     label = f'{", ".join(names)} went'
     if len(names) < 2:
         return tick(label) if names else ""
-    faces = "".join(f'<span class="face" style="background:{face_color(n)}">{e(n[:1].upper())}</span>' for n in names[:3])
+    faces = "".join(f'<span class="face">{e(n[:1].upper())}</span>' for n in names[:3])
     more = f'<span class="more">+{len(names) - 3}</span>' if len(names) > 3 else ""
     return f'<div class="faces" role="img" aria-label="{e(label)}">{faces}{more}</div>'
 

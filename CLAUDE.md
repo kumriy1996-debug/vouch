@@ -7,7 +7,7 @@ Riya (product lead, CS background, former Goldman engineer, doesn't want to hand
 
 ## Rules for this repo
 - **Message wording is product.** Use the copy in BRIEF.md. Vouch's voice is short, calm and confident, with no exclamation marks, emoji, "Great choice!" or "I found…". If you add a message, write it in that voice and add it to BRIEF.md.
-- **Design principles apply to every page** (BRIEF.md): black/white/grey, Inter, one primary button, no summary sentences or stats lines, people's words over ours, a place's photo when there is one, its first letter when there isn't.
+- **Design principles apply to every page** (BRIEF.md): black/white/grey with marigold only where a friend went, Inter, one primary button, no summary sentences or stats lines, people's words over ours, a place's photo when there is one, its first letter when there isn't.
 - Keep it simple: plain FastAPI + SQLite + server-rendered HTML. No frontend framework, no ORM, no build step, unless Riya asks.
 - External services live only in `app/services.py`, so tests can fake them.
 - Never invent facts about a place; leave a field empty instead.
