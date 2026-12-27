@@ -142,8 +142,12 @@ def read(text, cities=(), here="", called=""):
     starts = range(0, len(lines), CHUNK)
     plain = [" - ".join(x for x in l.split(services.EXACT) if x) for l in lines]
     numbered = lambda a: "\n".join(f"{n}. {plain[n]}" for n in range(a, min(a + CHUNK, len(lines))))
+    def before(a):
+        """The list's name, and the lines just above: what a part of a long list needs to make sense on its own."""
+        title = next((lines[n] for n in range(a - 1, -1, -1) if services.EXACT not in lines[n]), "") if a and services.EXACT in lines[a] else ""
+        return "\n".join([f"List: {t}" for t in (called, title) if t] + plain[max(0, a - 5):a])
     with ThreadPoolExecutor(max_workers=6) as pool:
-        said = "\n".join(pool.map(lambda a: services.sort_lines(numbered(a), "\n".join(plain[max(0, a - 5):a])), starts))
+        said = "\n".join(pool.map(lambda a: services.sort_lines(numbered(a), before(a)), starts))
     answers = {}
     for row in said.splitlines():
         n, _, rest = row.partition("|")
@@ -267,7 +271,7 @@ def sort_old(phone):
     """Places saved before Vouch kept kinds: gives each one its kind, and puts day trips back on their list's city."""
     old = [p for p in all_places(phone) if not p["sorted"]][:MAX_LINES]
     ask = [p for p in old if not p["kind"]]
-    for p, said in zip(ask, read("\n".join(services.EXACT.join((p["name"], p["note"] or "", p["city"])) for p in ask))):
+    for p, said in zip(ask, read("\n".join(services.EXACT.join((p["name"], p["note"] or "", ", ".join([p["city"], *(f"on the list {l}" for l in p["lists"])]))) for p in ask))):
         p["kind"] = said["kind"]
     for places in _by_list([p for p in old if p["lists"] and not p["source"]], lambda p: (p["batch"], p["lists"][0])):
         _together(places)
