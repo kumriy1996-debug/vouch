@@ -100,7 +100,7 @@ If they're asking you for a place ("Dinner in Nolita on Friday?", "Who does good
 
 # Voice notes: names are what speech-to-text gets wrong most, so Claude gets both readings and what it knows of this person.
 VOICE_SYSTEM = """
-This is a voice note, read by two speech-to-text programs. Either can mishear, above all names: a name can come out as ordinary words, join up with the word next to it ("Vouchkanish" is "Vouch Ganesh", "Thissimone" is "to Simone"), or come out in another language. Notes usually start with "Vouch" and go "Vouch <place> in <where> to <person>". Work out what they most likely said from how both readings sound together. If something they've used before sounds like it, take that one. Ignore stray words from the background.
+This is a voice note, read by two speech-to-text programs. Either can mishear, above all names: a name can come out as ordinary words, join up with the word next to it ("Vouchlorenzo's" is "Vouch Lorenzo's", "Tuhenrik" is "to Henrik"), or come out in another language. Notes usually start with "Vouch" and go "Vouch <place> in <where> to <person>". Work out what they most likely said from how both readings sound together. If something they've used before sounds like it, take that one. Ignore stray words from the background.
 Put what they said in this note in "said", as one clean sentence or two in their words, with the names put right.
 Set "unsure" to true only if the place or the person is really a guess: the readings disagree and nothing settles it, or it isn't a likely name. A mishearing you can put right with confidence is not unsure: they see a card they can edit before anything is sent. Never make up a place that neither reading sounds like: ask instead."""
 
@@ -328,8 +328,8 @@ def hear(audio, content_type, names=(), places=()):
 
     def ask(model):
         if model == "whisper-1":  # this one reads the prompt as what was said just before, so it gets examples
-            examples = [f"Vouch {p} to {n}." for p, n in zip((places or ["V&O Salon"])[:6], (names or ["Alexandra"]) * 6)]
-            data = {"language": VOICE_LANGUAGE, "prompt": f"{', '.join(names)}. " + " ".join(examples)}
+            examples = [f"Vouch {p} to {n}." for p, n in zip(places[:6], names * 6)]
+            data = {"language": VOICE_LANGUAGE, "prompt": " ".join(examples) or "Vouch this place to a friend."}
         else:
             data = {"languages[]": VOICE_LANGUAGE, "keywords[]": ["Vouch", *names, *places],
                     "prompt": "A short voice note that starts with the word Vouch: someone recommends a place, such as a restaurant, shop or salon, to a friend by name."}
