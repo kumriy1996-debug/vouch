@@ -7,6 +7,7 @@ import base64
 import json
 import logging
 import os
+import re
 from urllib.parse import quote_plus
 
 import httpx
@@ -18,6 +19,7 @@ CLAUDE_MODEL = os.environ.get("CLAUDE_MODEL", "claude-sonnet-5-5")
 GOOGLE_MAPS_API_KEY = os.environ.get("GOOGLE_MAPS_API_KEY", "")
 OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "")
 TRANSCRIBE_MODEL = os.environ.get("TRANSCRIBE_MODEL", "gpt-transcribe")
+VOICE_HINT = "Someone recommending a place, such as a restaurant, cafe, bar, shop or hair salon, to a friend by name. Spell the names of real places correctly."
 # Email (resend.com), optional. Until both are set, Vouch never asks anyone for an email address.
 RESEND_API_KEY = os.environ.get("RESEND_API_KEY", "")
 EMAIL_FROM = os.environ.get("EMAIL_FROM", "")  # e.g. Vouch <hello@yourdomain.com>, on a domain verified in Resend
@@ -266,14 +268,14 @@ def download_media(url):
     return r.content
 
 
-def transcribe(audio, content_type):
+def transcribe(audio, content_type, names=()):
     """Voice note -> text. Uses OpenAI's speech-to-text; returns None if no key is set."""
     if not OPENAI_API_KEY:
         return None
     ext = "ogg" if "ogg" in content_type else content_type.split("/")[-1]
     r = httpx.post("https://api.openai.com/v1/audio/transcriptions",
                    headers={"Authorization": f"Bearer {OPENAI_API_KEY}"},
-                   files={"file": (f"note.{ext}", audio, content_type)}, data={"model": TRANSCRIBE_MODEL}, timeout=120)
+                   files={"file": (f"note.{ext}", audio, content_type)}, data={"model": TRANSCRIBE_MODEL, "prompt": VOICE_HINT, "keywords[]": [re.sub(r"[<>\r\n]", " ", n) for n in names]}, timeout=120)
     r.raise_for_status()
     return r.json().get("text", "").strip()
 

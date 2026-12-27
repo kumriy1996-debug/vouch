@@ -30,7 +30,7 @@ def env(monkeypatch):
 
     sent = []
     monkeypatch.setattr(services, "send", lambda to, body="", media_url="", content_sid="", variables=None, quick_replies=None: sent.append((to, body, media_url)) or True)
-    monkeypatch.setattr(services, "transcribe", lambda audio, t: "Vouch V&O on Newbury to Alexandra Zaoui. Tell her to ask for Bona, she's my favorite.")
+    monkeypatch.setattr(services, "transcribe", lambda audio, t, names=(): "Vouch V&O on Newbury to Alexandra Zaoui. Tell her to ask for Bona, she's my favorite.")
     media_store = {}
     monkeypatch.setattr(services, "download_media", lambda url: media_store.get(url, b"audio"))
     monkeypatch.setattr(services, "find_place", lambda business, hint="": {
@@ -329,12 +329,30 @@ def test_app_asks_when_something_is_missing(env):
 
 
 def test_voice_note_that_fails_says_so(env, monkeypatch):
-    def broken(audio, content_type):
+    def broken(audio, content_type, names=()):
         raise RuntimeError("no credit")
     monkeypatch.setattr(sys.modules["app.services"], "transcribe", broken)
     path = signup(env, "Riya")
     assert env.client.post(path + "/say", files={"audio": ("note", b"x" * 2000, "audio/mp4")}).status_code == 200
     assert "That one got away from me." in env.client.get(path + "/log").text
+
+
+def test_only_an_answer_to_a_question_is_read_with_what_came_before(env, monkeypatch):
+    read, replies = [], ["Who’s it for?", "None of your friends have sent you one yet.", "Hello."]
+    monkeypatch.setattr(sys.modules["app.services"], "interpret", lambda text, **k: read.append(text) or {"intent": "chat", "chat_reply": replies[len(read) - 1]})
+    path = signup(env, "Riya")
+    for text in ("V&O", "Sam", "what do you do"):
+        env.client.post(path + "/say", data={"text": text})
+    assert read == ["V&O", "V&O Sam", "what do you do"]
+
+
+def test_voice_notes_know_your_friends_names(monkeypatch):
+    from app import services
+    sent = {}
+    monkeypatch.setattr(services, "OPENAI_API_KEY", "k")
+    monkeypatch.setattr(services.httpx, "post", lambda url, headers, files, data, timeout: sent.update(data) or type("R", (), {"raise_for_status": lambda self: None, "json": lambda self: {"text": " hi "}})())
+    assert services.transcribe(b"x", "audio/mp4", names=["Alexandra Zaoui", "S<a>m"]) == "hi"
+    assert sent["keywords[]"] == ["Alexandra Zaoui", "S a m"] and "place" in sent["prompt"]
 
 
 def test_photos_are_remembered_by_the_browser(env, monkeypatch):
