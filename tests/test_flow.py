@@ -306,7 +306,7 @@ def test_app_send_by_share_sheet(env):
     page = c.get(f"/r/{rec['id']}", headers={"user-agent": "iPhone Safari"}, follow_redirects=False)
     assert page.status_code == 200 and "Riya vouched for" in page.text and "I’ll try it" in page.text and "Save for later" in page.text and "Not for me" not in page.text
     assert 'og:title" content="Riya vouched for V&amp;O Salon' in page.text
-    assert "Alexandra opened it" in c.get(path + "/log").text
+    assert "Alexandra opened your rec" in c.get(path + "/log").text
     assert not env.sent
 
     assert "Did you make it?" in c.get(f"/r/{rec['id']}?went=1").text  # the link in Riya's nudge
@@ -402,7 +402,7 @@ def test_app_vouched_page_filters_by_friend(env):
     assert "Alexandra" in page and "Sam" in page and "Neptune Oyster" in page
     only_sam = c.get(path + "/recs?from=Sam").text
     assert "Neptune Oyster" in only_sam and "V&amp;O Salon" not in only_sam
-    assert "font:400 17px" in c.get(path).text  # 17px text box: iPhones don't zoom in when you tap it
+    assert "padding:0 16px;font-size:16px" in c.get(path).text  # 17px text box: iPhones don't zoom in when you tap it
 
 
 def app_user_with_rec(env, shared=True):
@@ -445,7 +445,7 @@ def test_unsent_card_is_not_counted(env):
     assert "0 recs sent" in c.get("/admin?key=secret").text
     assert "V&amp;O" not in c.get(path + "/recs").text and "V&amp;O" not in c.get(f"/l/{public}").text
     c.get(f"/r/{rec_id}", headers={"user-agent": "iPhone Safari"})  # the friend has it, so it was sent
-    assert "1 recs sent" in c.get("/admin?key=secret").text and "Alexandra opened it" in c.get(path + "/log").text
+    assert "1 recs sent" in c.get("/admin?key=secret").text and "Alexandra opened your rec" in c.get(path + "/log").text
 
 
 def tap(c, rec_id, a):
@@ -505,7 +505,7 @@ def test_ask_vouch_answers_only_from_friends(env):
     assert "None of your friends have sent you one yet." in ask(sam, "Good hair in Back Bay?")
     c.get(f"/r/{rec_id}", headers={"user-agent": "iPhone Safari"})  # Riya's link, opened on Sam's phone
     log = ask(sam, "Good hair in Back Bay?")
-    assert ">Riya</span> vouched for" in log and "V&amp;O Salon" in log and f'href="/r/{rec_id}"' in log
+    assert ">Riya vouched for" in log and "V&amp;O Salon" in log and f'href="/r/{rec_id}"' in log
     cards = log.count('class="card"')
     assert ask(sam, "Good hair in Nolita?").count('class="card"') == cards  # wrong neighborhood
     other = signup(env, "Mallory")
@@ -679,3 +679,47 @@ def test_backups(env):
     kept = sorted(os.listdir(folder))
     assert len(kept) == 14 and kept[-1] == f"vouch-{env.db.now():%Y-%m-%d}.db"
     assert "Voice notes off" in c.get("/admin?key=secret").text
+
+
+def test_the_chat_keeps_the_original_cards(env):
+    """Sent card, a quiet line when it's opened, and Good call with the running count, as in the first mockups."""
+    import re
+    c = env.client
+    path = c.post("/app/start", data={"text": "Vouch V&O on Newbury to Alexandra Zaoui"}, follow_redirects=False).headers["location"]
+    env.db.x("UPDATE users SET name='Riya'")
+    rec = env.db.q1("SELECT * FROM recs")["id"]
+    assert "Riya vouched for" in c.get(path + "/log").text and "Hair salon · Newbury St, Back Bay" in c.get(path + "/log").text
+    c.post(f"{path}/shared/{rec}")
+    log = c.get(path + "/log").text
+    assert "Sent to Alexandra Zaoui" in log and 'class="mini"' in log and "pill" not in log
+    env.db.x("UPDATE recs SET opened_at=?, answer='loved', answered_at=?", (env.db.iso(), env.db.iso()))
+    log = c.get(path + "/log").text
+    assert "Alexandra opened your rec</b>" in log and re.search("Good call.*Verified recs.*<b>1</b>", log)
+    recs = c.get(path + "/recs").text
+    assert "Vouched · 1" in recs and "<b>1</b> verified" in recs and 'class="person"' in recs
+
+
+def test_old_recs_get_their_place_once_and_only_when_sure(env, monkeypatch):
+    from app import services, webapp
+    new = lambda business, area: env.db.new_rec(sender="app:x", recipient="", recipient_name="Sofia", business=business, category="", city="",
+                                                area=area, address="", maps_url="m", place_id="", photo_name="", note="", checkin_due="")
+    oberoi, avos = new("Oberoi Hotel", "New Delhi"), new("Avos Kitchen", "")
+    asked = []
+
+    def find(business, hint="", sure=False):
+        asked.append((business, hint, sure))
+        ok = business == "Oberoi Hotel"
+        return {"name": "The Oberoi, New Delhi", "address": "a", "area": "", "city": "New Delhi", "category": "Hotel", "maps_url": "g",
+                "place_id": "p" if ok else "", "photo_name": "ph"}
+    monkeypatch.setattr(services, "find_place", find)
+    monkeypatch.setattr(services, "GOOGLE_MAPS_API_KEY", "k")
+    webapp.fill_in_old_places()
+    webapp.fill_in_old_places()
+    assert asked == [("Oberoi Hotel", "New Delhi", True), ("Avos Kitchen", "", True)]  # once each
+    assert env.db.rec(oberoi)["photo_name"] == "ph" and env.db.rec(avos)["photo_name"] == "" and env.db.rec(avos)["business"] == "Avos Kitchen"
+
+
+def test_a_sure_match_needs_the_same_name():
+    from app.services import same_place
+    assert same_place("Oberoi Hotel", "The Oberoi, New Delhi") and same_place("Abraco", "Abraço")
+    assert not same_place("Avos Kitchen", "Avo Cafe") and not same_place("The Hotel", "Taj Hotel")

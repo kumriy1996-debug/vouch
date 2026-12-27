@@ -40,6 +40,10 @@ async def lifespan(app):
 
 
 async def checkin_loop():
+    try:
+        await asyncio.to_thread(webapp.fill_in_old_places)
+    except Exception:
+        log.exception("looking up old places failed")
     while True:
         try:
             await asyncio.to_thread(db.daily_backup)

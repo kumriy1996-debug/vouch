@@ -27,6 +27,7 @@ CATEGORY_WORDS = [
     ("Hotels", ("hotel", "inn", "lodging")),
 ]
 ALL_PLACES = "All places"
+FACE_COLORS = ["#DDE3E8", "#E3E8ED", "#ECE6EE", "#E8E4DE", "#E6EAE3", "#EEE7E1"]
 
 
 def bucket(category, business=""):
@@ -44,6 +45,10 @@ def e(s):
 
 def first(name):
     return (name or "").split()[0] if name else ""
+
+
+def face_color(name):
+    return FACE_COLORS[sum(map(ord, name or "x")) % len(FACE_COLORS)]
 
 
 # ---------------------------------------------------------------- data
@@ -97,54 +102,60 @@ def cats_of(items):
 # ---------------------------------------------------------------- html pieces
 
 CSS = """
-*{box-sizing:border-box}body{margin:0;background:#FFF;color:#111;font:400 17px/1.38 -apple-system,BlinkMacSystemFont,Inter,'Segoe UI',sans-serif;letter-spacing:-.01em;-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%}
-a{color:#111;text-decoration:none}button,select{font:inherit;letter-spacing:inherit;color:#111;cursor:pointer}
-.wrap{max-width:480px;margin:0 auto;min-height:100vh;padding:0 20px 120px}
-.top{display:flex;align-items:center;justify-content:space-between;height:60px}
-.brand{display:flex;align-items:center;gap:8px;font-weight:600;min-height:44px;padding-right:16px}
-.seal{width:22px;height:22px;border-radius:11px;background:#111;display:flex;align-items:center;justify-content:center;flex-shrink:0}
-.icon{width:44px;height:44px;border:none;background:none;padding:0;display:flex;align-items:center;justify-content:flex-end}
-.seg{padding:2px;background:#F2F2F4;border-radius:12px;display:grid;grid-template-columns:1fr 1fr}
-.seg a{height:40px;border-radius:10px;font-size:15px;font-weight:600;color:#6E6E73;display:flex;align-items:center;justify-content:center}
-.seg a.on{background:#FFF;color:#111}
-h1{margin:30px 0 0;font-size:28px;font-weight:600;letter-spacing:-.022em;line-height:1.2}
-h1 button{border:none;background:none;padding:0;font-weight:600;letter-spacing:inherit;display:flex;align-items:center;gap:8px;text-align:left}
-.chips{display:flex;gap:8px;margin:18px -20px 0;padding:0 20px;overflow-x:auto;scrollbar-width:none}.chips::-webkit-scrollbar{display:none}
-.chip{height:40px;padding:0 16px;border-radius:20px;background:#F2F2F4;font-size:15px;font-weight:500;display:flex;align-items:center;flex-shrink:0}
-.chip.on{background:#111;color:#FFF}
-.list{padding-top:14px}
-.row{display:flex;align-items:center;gap:14px;min-height:68px;padding:8px 0}
-.tile{display:flex;width:46px;height:46px;border-radius:12px;background:#F2F2F4;flex-shrink:0;align-items:center;justify-content:center;font-weight:600;color:#6E6E73;object-fit:cover}
-.name{font-weight:600}.sub{font-size:15px;color:#6E6E73;margin-top:1px}
+*{box-sizing:border-box}body{margin:0;background:#FFF;color:#111;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%}
+a{color:#111;text-decoration:none}button,select{font:inherit;color:#111;cursor:pointer}
+.wrap{max-width:430px;margin:0 auto;min-height:100vh;display:flex;flex-direction:column;padding-bottom:110px}
+.top{display:flex;align-items:center;justify-content:space-between;padding:22px 20px 0}
+.brand{display:flex;align-items:center;gap:7px;font-size:16px;font-weight:700;letter-spacing:-.02em}
+.seal{width:22px;height:22px;border-radius:11px;background:#111;display:flex;align-items:center;justify-content:center}
+.me{display:flex;align-items:center;gap:8px;font-size:13px;color:#6E6E73}.me b{color:#111;font-weight:600}
+.av{width:32px;height:32px;border-radius:16px;background:#E8E4DE;font-size:13px;font-weight:600;display:flex;align-items:center;justify-content:center;color:#111}
+.seg{margin:20px 20px 0;padding:3px;background:#F2F2F4;border-radius:12px;display:grid;grid-template-columns:1fr 1fr}
+.seg a{height:34px;border-radius:9px;font-size:14px;font-weight:500;color:#6E6E73;display:flex;align-items:center;justify-content:center}
+.seg a.on{background:#FFF;box-shadow:0 1px 2px rgba(0,0,0,.08);font-weight:600;color:#111}
+.city{margin:22px 20px 0;padding:0;border:none;background:none;align-self:flex-start;text-align:left;display:inline-flex;align-items:center;gap:8px;font-size:34px;font-weight:700;letter-spacing:-.035em;line-height:1.1}
+.people{display:flex;gap:14px;padding:16px 20px 0;overflow:hidden}
+.person{display:flex;flex-direction:column;align-items:center;gap:5px;width:52px;font-size:12px;font-weight:500;color:#6E6E73}
+.person span{width:44px;height:44px;border-radius:22px;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:600;color:#111}
+.person.on{color:#111;font-weight:600}.person.on span{box-shadow:0 0 0 2px #FFF,0 0 0 4px #111}
+.chips{display:flex;gap:6px;padding:14px 20px 0;flex-wrap:wrap}
+.chip{flex-shrink:0;border:none;height:34px;padding:0 12px;border-radius:17px;background:#F2F2F4;font-size:13px;font-weight:500;display:flex;align-items:center}
+.chip.on{background:#111;color:#FFF;font-weight:600}
+.chip.icon{width:34px;padding:0;justify-content:center}
+.list{padding:14px 20px 0}
+.row{display:flex;align-items:center;gap:12px;padding:9px 0;border-top:1px solid #EFEFF2}
+.tile{width:46px;height:46px;border-radius:11px;background:#F2F2F4;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:600;color:#3A3A3C;object-fit:cover}
+.name{font-size:16px;font-weight:600;letter-spacing:-.01em}.sub{font-size:13px;color:#6E6E73;margin-top:2px}
 .grow{flex-grow:1;min-width:0}
-.faces{display:flex;align-items:center}.face{width:28px;height:28px;border-radius:14px;border:2px solid #FFF;background:#E6E6EA;font-size:11px;font-weight:600;display:flex;align-items:center;justify-content:center;margin-left:-7px}
-.more{font-size:13px;color:#6E6E73;margin-left:6px}
+.faces{display:flex}.face{width:26px;height:26px;border-radius:13px;border:2px solid #FFF;box-sizing:content-box;font-size:11px;font-weight:600;display:flex;align-items:center;justify-content:center;margin-left:-9px}.face:first-child{margin-left:0}
+.more{font-size:13px;font-weight:500;color:#6E6E73;margin-left:6px}
 .dot{width:9px;height:9px;border-radius:5px;background:#111;margin:0 6px}
-.empty{padding:26px 0;color:#6E6E73}
-.bar{position:fixed;left:0;right:0;bottom:0;background:#FFF}
-.bar div{max-width:480px;margin:0 auto;padding:12px 20px calc(env(safe-area-inset-bottom) + 20px)}
-.btn{width:100%;height:54px;border-radius:27px;border:none;background:#111;color:#FFF;font-weight:600}
-.toast{position:fixed;left:50%;bottom:110px;transform:translateX(-50%);width:calc(min(480px,100%) - 40px);background:#111;color:#FFF;border-radius:14px;padding:12px 16px;font-size:15px;font-weight:600;display:none}
+.empty{padding:40px 0;text-align:center;font-size:15px;color:#6E6E73}
+.bar{position:fixed;left:0;right:0;bottom:0;background:#FFF;border-top:1px solid #EFEFF2}
+.bar div{max-width:430px;margin:0 auto;display:flex;gap:10px;padding:14px 20px 30px}
+.btn{flex-grow:1;height:50px;border-radius:25px;border:none;background:#111;color:#FFF;font:600 16px Inter,-apple-system,sans-serif;cursor:pointer}
+.toast{position:fixed;left:50%;bottom:110px;transform:translateX(-50%);width:calc(min(430px,100%) - 40px);background:#111;color:#FFF;border-radius:14px;padding:12px 14px;font-size:14px;font-weight:600;display:none}
 .toast small{display:block;font-weight:400;color:#C7C7CC;font-size:13px;margin-top:2px}
-.by{margin-top:6px;color:#6E6E73}
+h1.list-title{margin:28px 20px 0;font-size:34px;font-weight:700;letter-spacing:-.035em;line-height:1.1}
+.by{margin:10px 20px 0;font-size:15px;color:#6E6E73}
 dialog{width:100%;max-width:480px;margin:auto auto 0;border:none;border-radius:32px 32px 0 0;padding:20px 24px calc(env(safe-area-inset-bottom) + 24px);color:#111}
 dialog::backdrop{background:rgba(0,0,0,.28)}
 dialog label{display:flex;align-items:center;justify-content:space-between;height:58px;gap:20px}
 dialog select{border:none;background:none;color:#6E6E73;text-align:right;text-align-last:right;direction:rtl;height:44px;min-width:0;max-width:65%;padding:0 18px 0 0;-webkit-appearance:none;appearance:none;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='14' fill='none' stroke='%23A9A9AE' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m1 1 6 6-6 6'/%3E%3C/svg%3E") no-repeat right center}
-dialog .btn{margin-top:18px}
+dialog .btn{width:100%;margin-top:18px}
 """
 
 CHECK = '<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="#FFF" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5 6.5 12 13 4.5"/></svg>'
 CHEVRON = '<svg width="14" height="9" viewBox="0 0 14 9" fill="none" stroke="#111" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m1.5 1.5 5.5 5.5 5.5-5.5"/></svg>'
-BACK = '<svg width="12" height="20" viewBox="0 0 12 20" fill="none" stroke="#111" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2 2 10l8 8"/></svg>'
-SLIDERS = '<svg width="24" height="18" viewBox="0 0 24 18" fill="none" stroke="#111" stroke-width="2.1" stroke-linecap="round" aria-hidden="true"><path d="M1.5 5h11M20 5h2.5M1.5 13h3M12 13h10.5"/><circle cx="16.2" cy="5" r="3"/><circle cx="8.2" cy="13" r="3"/></svg>'
+BACK = '<svg width="10" height="17" viewBox="0 0 12 20" fill="none" stroke="#111" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2 2 10l8 8"/></svg>'
+SLIDERS = '<svg width="16" height="14" viewBox="0 0 16 14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M1 3h9M13 3h2M1 11h3M7 11h8"/><circle cx="11.5" cy="3" r="1.8"/><circle cx="5.5" cy="11" r="1.8"/></svg>'
 
 
 def page(title, body):
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>{e(title)}</title>
 <meta property="og:title" content="{e(title)}"><meta property="og:site_name" content="Vouch">
-<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>{CSS}</style></head><body><div class="wrap">{body}</div></body></html>"""
 
 
@@ -166,19 +177,35 @@ def pick(name, label, options, chosen, every=""):
     return f'<label>{label}<select name="{name}">{opts}</select></label>'
 
 
+def people_html(items, base, city, area, cat, frm):
+    """A row of faces to filter by friend: everyone, then the four you trade the most recs with."""
+    counts = {}
+    for i in items:
+        for n in i.get("to", [i.get("from")]):
+            counts[n] = counts.get(n, 0) + 1
+    top = sorted(counts, key=lambda n: -counts[n])[:4]
+    if frm and frm not in top:  # picked in the filter sheet
+        top = top[:3] + [frm]
+    face = lambda n, color, text, label, to: f'<a class="person{" on" if n == frm else ""}" href="{e(to)}"><span style="{color}">{text}</span>{label}</a>'
+    where = dict(city=city, area=area, cat=cat)
+    return '<div class="people">' + face("", "background:#111;color:#FFF", "All", "Everyone", link(base, **where)) + "".join(
+        face(n, f"background:{face_color(n)}", e(n[:1].upper()), e(n), link(base, **where, **{"from": n})) for n in top) + "</div>"
+
+
 def top_html(items, city, area, cat, frm, person_label, base):
-    """The city, the kinds of place, and the filter sheet behind the icon."""
+    """The city, the friends, the kinds of place, and the filter sheet behind the icon."""
+    if not items:
+        return ""
     cats = [c for c in cats_of(items) if c != "Other"]
     people = sorted({n for i in items for n in i.get("to", [i.get("from")]) if n})
     areas = sorted({i["area"] for i in items if i["area"] and city in (i["city"], ALL_PLACES)})
-    chips = "".join(f'<a class="chip{" on" if c == cat else ""}" href="{e(link(base, city=city, area=area, cat="" if c == cat else c, **{"from": frm}))}">{e(c)}</a>' for c in cats) \
-        if len(cats) > 1 or cat else ""
-    if not items:
-        return ""
+    shown = cats[:4] if not cat or cat in cats[:4] else cats[:3] + [cat]  # the rest are in the sheet
+    chips = "".join(f'<a class="chip{" on" if c == cat else ""}" href="{e(link(base, city=city, area=area, cat="" if c == cat else c, **{"from": frm}))}">{e(c)}</a>' for c in shown)
     sheet = f"""<dialog id="filter" aria-label="Filter" onclick="if(event.target===this)this.close()"><form action="{e(base)}">
 {pick("city", "City", cities_of(items), city)}{pick("area", "Neighborhood", areas, area, "All")}{pick("cat", "Type", cats, cat, "All")}{pick("from", person_label, people, frm, "Everyone")}
 <button class="btn">Show</button></form></dialog>"""
-    return f"""<h1><button onclick="filter.showModal()" aria-label="{e(city)}, change">{e(area or city)}{CHEVRON}</button></h1>{f'<div class="chips">{chips}</div>' if chips else ""}{sheet}"""
+    return f"""<button class="city" onclick="filter.showModal()" aria-label="{e(city)}, change">{e(area or city)}{CHEVRON}</button>{people_html(items, base, city, area, cat, frm)}
+<div class="chips">{chips}<button class="chip icon" onclick="filter.showModal()" aria-label="Filter">{SLIDERS}</button></div>{sheet}"""
 
 
 def settle(items, city, area):
@@ -198,12 +225,13 @@ function share(){{var u={share_url!r};
 </script>"""
 
 
-def header(u, active, root=None, back="", can_filter=False):
+def header(u, active, root=None, back=""):
     root = root or f"/me/{u['token']}"
-    left = f'<a class="brand" href="{e(back)}" aria-label="Back to your Vouch chat">{BACK}</a>' if back else f'<div class="brand"><div class="seal">{CHECK}</div>Vouch</div>'
-    icon = f'<button class="icon" onclick="filter.showModal()" aria-label="Filter">{SLIDERS}</button>' if can_filter else ""
-    return f"""<div class="top">{left}{icon}</div>
-<nav class="seg"><a class="{'on' if active == 'v' else ''}" href="{e(root)}">Vouched</a><a class="{'on' if active == 'r' else ''}" href="{e(root)}/received">Received</a></nav>"""
+    vouched, received = len(vouched_items(u["phone"])), len(received_items(u["phone"]))
+    brand = f'<a class="brand" href="{e(back)}" aria-label="Back to your Vouch chat">{BACK}' if back else '<div class="brand">'
+    return f"""<div class="top">{brand}<div class="seal">{CHECK}</div>vouch{'</a>' if back else '</div>'}
+<div class="me"><span><b>{db.verified_count(u["phone"])}</b> verified</span><div class="av">{e((u["name"] or "?")[0].upper())}</div></div></div>
+<nav class="seg"><a class="{'on' if active == 'v' else ''}" href="{e(root)}">Vouched · {vouched}</a><a class="{'on' if active == 'r' else ''}" href="{e(root)}/received">Received · {received}</a></nav>"""
 
 
 # ---------------------------------------------------------------- pages
@@ -216,14 +244,14 @@ def vouched_page(u, base_url, city=None, area="", cat="", root=None, back="", fr
     use_photos = bool(shown) and all(i["photo"] for i in shown)
     rows = ""
     for i in shown:
-        faces = "".join(f'<span class="face">{e(n[:1].upper())}</span>' for n in i["went"][:3])
+        faces = "".join(f'<span class="face" style="background:{face_color(n)}">{e(n[:1].upper())}</span>' for n in i["went"][:3])
         more = f'<span class="more">+{len(i["went"]) - 3}</span>' if len(i["went"]) > 3 else ""
         label = ("Went: " + ", ".join(i["went"])) if i["went"] else "No one has gone yet"
         rows += f'<a class="row" href="{e(i["maps"])}"><span>{tile(i, use_photos)}</span><div class="grow"><div class="name">{e(i["name"])}</div><div class="sub">{e(i["area"])}</div></div><div class="faces" aria-label="{e(label)}">{faces}{more}</div></a>'
     if not shown:
         rows = '<div class="empty">Nothing here yet. I’m listening.</div>'
     share_url = base_url + link(f"/l/{u['share_token']}", city="" if city == ALL_PLACES else city, area=area, cat=cat)
-    body = header(u, "v", root, back, bool(items)) + top_html(items, city, area, cat, frm, "Sent to", base) + \
+    body = header(u, "v", root, back) + top_html(items, city, area, cat, frm, "Sent to", base) + \
         f'<div class="list">{rows}</div>' + (share_bar(share_url) if shown else "")
     return page(f"{first(u['name']) or 'Your'} vouches", body)
 
@@ -240,7 +268,7 @@ def received_page(u, base_url, city=None, area="", cat="", frm="", root=None, ba
         rows += f'<a class="row" href="/r/{e(i["rec_id"])}"><span>{tile(i, use_photos)}</span><div class="grow"><div class="name">{e(i["name"])}</div><div class="sub">{e(", ".join(x for x in (i["area"], "from " + i["from"]) if x))}</div></div>{mark}</a>'
     if not shown:
         rows = '<div class="empty">Nothing yet. Good friends are on it.</div>'
-    body = header(u, "r", root, back, bool(items)) + top_html(items, city, area, cat, frm, "From", base) + f'<div class="list">{rows}</div>'
+    body = header(u, "r", root, back) + top_html(items, city, area, cat, frm, "From", base) + f'<div class="list">{rows}</div>'
     return page("Recs for you", body)
 
 
@@ -252,6 +280,6 @@ def public_list_page(u, city="", area="", cat=""):
     use_photos = bool(shown) and all(i["photo"] for i in shown)
     rows = "".join(f'<a class="row" href="{e(i["maps"])}"><span>{tile(i, use_photos)}</span><div class="grow"><div class="name">{e(i["name"])}</div><div class="sub">{e(i["area"])}</div></div></a>' for i in shown) \
         or '<div class="empty">Nothing here yet.</div>'
-    body = f'<div class="top"><div class="brand"><div class="seal">{CHECK}</div>Vouch</div></div>' + \
-        f'<h1>{e(title[:1].upper() + title[1:])}</h1><div class="by">Vouched for by {e(who)}</div><div class="list">{rows}</div>'
+    body = f'<div class="top"><div class="brand"><div class="seal">{CHECK}</div>vouch</div></div>' + \
+        f'<h1 class="list-title">{e(title[:1].upper() + title[1:])}</h1><div class="by">Vouched for by {e(who)}</div><div class="list">{rows}</div>'
     return page(f"{who}’s {title}", body)

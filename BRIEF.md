@@ -139,18 +139,18 @@ How Vouch runs in the pilot, on any phone, with no WhatsApp and no sign-up. **No
 1. Opens `<PUBLIC_BASE_URL>/app`. Vouch asks "Where do you send everyone?" They type or say "V&O on Newbury for Alexandra, ask for Bona".
 2. Vouch answers with the card, and **Send to Alexandra** on it. The first time only, there's a line for their name.
 3. The button opens the phone's share sheet, so the rec arrives as a normal text from them, with a link (`/r/<id>`) and a preview ("Riya vouched for V&O Salon").
-4. The card shrinks to one line with the latest on it. Tapping it edits the rec, until the friend has been. Big news gets its own message: "Alexandra went to V&O Salon and loved it." The Home Screen hint waits until the second rec.
+4. The card becomes "Sent to Alexandra Zaoui", with **Edit** on it until the friend has been. Big news gets its own message: "Alexandra went to V&O Salon and loved it." The Home Screen hint waits until the second rec.
 
 **Friend** (no account, no name, nothing to install), also a chat
 1. Taps the link: the card from Riya, and two replies: **I’ll try it** or "Save for later". There is no "no": turning a friend down feels rude, so not answering is the no.
-2. I’ll try it: "When, do you think?" [This week] [This month], then **Open in Google Maps**.
+2. I’ll try it: "When, do you think?" [This week] [This month]. **Open in Google Maps** stays on the card throughout.
 3. Save for later: one tap, and it's in their own Received list. Their phone remembers them, still with no sign-up.
 4. When they come back a day or more later, or through the sender's nudge: "Did you make it?" [Loved it] [It was fine] [Not yet]. The three look the same on purpose, so the answers stay honest.
 5. **Vouch for a place** makes them a sender.
 
 **Ask Vouch.** "Dinner in Nolita on Friday?" Vouch answers with up to three cards that fit the place and the kind: what friends sent you first, then your own recs. Only ever places people vouched for, never its own pick. Nothing fits: "None of your friends have sent you one yet." In the app only, not on WhatsApp or Telegram.
 
-**Recs page.** Two tabs, **Vouched** and **Received**, then the city and the kinds of place. The icon opens the filters: City, Neighborhood, Type, and Sent to (or From). **Share this list** shares what's showing.
+**Recs page.** Two tabs with counts, **Vouched** and **Received**, then the city, the friends' faces and the kinds of place. The icon opens the filters: City, Neighborhood, Type, and Sent to (or From). **Share this list** shares what's showing.
 
 **When Vouch asks "Did you make it?"** The friend sets the timing. If they use Vouch, it asks them in their own chat. It can't text the others, so it gives the sender a ready-made text: "Has Alexandra been to V&O Salon?" **Ask Alexandra**.
 - This week: after 7 days. This month: after 30. No answer: 7 days for restaurants, coffee and bars, 30 for the rest. At most two nudges from the sender per rec.
@@ -164,16 +164,19 @@ How Vouch runs in the pilot, on any phone, with no WhatsApp and no sign-up. **No
 
 `APP_DAY_HOURS` (default 24) is the length of a "day" for all of this; `0.001` makes a week pass in about 25 seconds. `CHECKIN_DELAY_HOURS` only affects WhatsApp and Telegram.
 
-**How the screens look.** Take away until only the next decision is left.
-- White. Your words in black bubbles on the right, Vouch in light grey on the left. At most one black button at a time.
-- Text sizes: 28 for a page title, 20 for a place, 17 to read, 15 on the recs page, 13 for small print. Black and one grey. Apple's own font on iPhone, Inter elsewhere.
-- No borders, lines or shadows. The photo is the only decoration.
+**How the screens look.** The first mockups (`docs/design-reference`) are the reference. riya tried a barer version, all-white with one-line recs, and preferred this one, so don't restyle it.
+- The chat is light grey (#F5F5F7) with white cards and a hairline around them. Your words are in black bubbles. The header and text box sit on white.
+- A rec is a real card: photo, who vouched, the name in 22 bold, kind of place and address, then their own words. Once sent it becomes "Sent to Alexandra Zaoui" with the place inside. "Good call." is a card with the verified count.
+- What a friend did is a small line in the middle: "**Alexandra opened your rec** · V&O Salon". One per rec, always the latest.
+- Quick replies are white, full width and equal. The only black button is the main one on the card.
+- Inter everywhere. 15 to read, 13 for small print, 22 for a place, 34 for the city on the recs page.
+- In the chat, a rec without a photo simply has none. Recs made before the Google key was set are looked up once, and only a sure match is used.
 
 App copy:
 - First screen, and an empty chat: "Where do you send everyone?" Text box: "A place, and who it’s for", then "Message" once they've sent two. Quiet link, only with email on: "Been here before"
 - On a card to send: "Who’s it from?", **Send to Alexandra**, "By continuing, you accept the privacy policy." (`/privacy`, a draft for a lawyer to read before the pilot), "Edit"
-- Under a sent rec: "Sent to Alexandra" / "Alexandra opened it" / "Alexandra wants to try it" / "Alexandra says this week" (or "this month") / "Alexandra saved it for later"
-- News: "Has Alexandra been to V&O Salon?" **Ask Alexandra** / "Alexandra went to V&O Salon." / "Alexandra went to V&O Salon and loved it." and, for the newest one, "Good call."
+- For a sent rec: "Sent to Alexandra Zaoui", then "Alexandra opened your rec" / "Alexandra wants to try it" / "Alexandra says this week" (or "this month") / "Alexandra saved it for later"
+- News: "Has Alexandra been to V&O Salon?" **Ask Alexandra** / "Alexandra went to V&O Salon." / "Good call. Alexandra went to V&O Salon and loved it.", both with "Verified recs. Friends who went because of you" and the count
 - After the first send, only with email on: "Want me to write when Alexandra goes?"
 - Friend: **I’ll try it**, "Save for later" / "When, do you think?" → "Enjoy it." / "I’ve got it." (and with email on, "Want a reminder?") / "Did you make it?" → "Riya will love that." or "Good to know.", then "Where do you send everyone?" / after "Not yet": "No rush. When, do you think?"
 - Edit, until the friend has been: "What did I get wrong?" Place, For, In your words, **Save**, "Back", "Take it back". Changing who it's for turns it back into a card to send. A deleted rec's link says "This one’s gone."

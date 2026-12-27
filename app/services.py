@@ -7,6 +7,8 @@ import base64
 import json
 import logging
 import os
+import re
+import unicodedata
 from urllib.parse import quote_plus
 
 import httpx
@@ -124,9 +126,18 @@ def interpret(text, image_b64=None, image_type=None, known_contacts=(), can_ask=
 
 # ---------------------------------------------------------------- Google Places: the real place
 
-def find_place(business, location_hint=""):
+def same_place(asked, found):
+    """Is it the place they named? Every telling word of the name has to be there ("the" and "hotel" don't tell)."""
+    words = lambda t: set(re.findall(r"\w+", unicodedata.normalize("NFKD", t.lower()).encode("ascii", "ignore").decode()))
+    asked = words(asked) - {"the", "and", "hotel", "restaurant", "cafe", "bar", "salon"}
+    return bool(asked) and asked <= words(found)
+
+
+def find_place(business, location_hint="", sure=False):
     """Returns name, address, area, city, category, Google Maps link and a photo reference.
-    Without a Google key it falls back to a Maps search link, which still works for the friend."""
+    Without a Google key it falls back to a Maps search link, which still works for the friend.
+    With sure=True (nobody is there to check the card) it also falls back unless the name matches, and,
+    when we don't know where it is, unless it's the only place with that name."""
     query = f"{business} {location_hint}".strip()
     fallback = {"name": business, "address": "", "area": location_hint, "city": "", "category": "",
                 "maps_url": "https://www.google.com/maps/search/?api=1&query=" + quote_plus(query),
@@ -139,10 +150,14 @@ def find_place(business, location_hint=""):
             headers={"X-Goog-Api-Key": GOOGLE_MAPS_API_KEY,
                      "X-Goog-FieldMask": "places.id,places.displayName,places.formattedAddress,places.googleMapsUri,"
                                          "places.primaryTypeDisplayName,places.addressComponents,places.photos"},
-            json={"textQuery": query, "maxResultCount": 1}, timeout=15,
+            json={"textQuery": query, "maxResultCount": 5 if sure else 1}, timeout=15,
         )
         r.raise_for_status()
         places = r.json().get("places") or []
+        if sure:
+            places = [p for p in places if same_place(business, (p.get("displayName") or {}).get("text", ""))]
+            if len(places) > 1 and not location_hint:
+                return fallback
         if not places:
             return fallback
         p = places[0]
@@ -210,7 +225,6 @@ def send(to_phone, body="", media_url="", content_sid="", variables=None, quick_
 
 def _send_telegram(chat_id, body, media_url="", quick_replies=None):
     import html
-    import re
 
     text = re.sub(r"\*(.+?)\*", r"<b>\1</b>", html.escape(body))  # WhatsApp-style *bold* -> Telegram HTML
     msg = {"chat_id": chat_id, "parse_mode": "HTML"}
