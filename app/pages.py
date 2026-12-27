@@ -61,7 +61,7 @@ def vouched_items(phone):
                                     "cat": bucket(r["category"], r["business"]), "went": [], "to": [], "photo": "", "maps": r["maps_url"]})
         if r["recipient_name"] and first(r["recipient_name"]) not in g["to"]:
             g["to"].append(first(r["recipient_name"]))
-        if r["answer"] in ("loved", "fine"):
+        if r["answer"] in db.WENT:
             g["went"].append(r["recipient_name"])
         if r["photo_name"] and not g["photo"]:
             g["photo"] = r["id"]
@@ -72,7 +72,7 @@ def received_items(phone):
     out = []
     for r in db.q("SELECT recs.*, users.name AS sender_name FROM recs LEFT JOIN users ON users.phone = recs.sender "
                   "WHERE recipient=? ORDER BY created_at DESC", (phone,)):
-        status = "went" if r["answer"] in ("loved", "fine") else ("new" if not r["opened_at"] else "")
+        status = "went" if r["answer"] in db.WENT else ("new" if not r["opened_at"] else "")
         out.append({"name": r["business"], "area": r["area"], "city": r["city"] or "", "cat": bucket(r["category"], r["business"]),
                     "from": first(r["sender_name"]) or "A friend", "status": status, "photo": r["id"] if r["photo_name"] else "",
                     "rec_id": r["id"]})
@@ -209,10 +209,10 @@ def header(u, active, verified, root=None, back=""):
     n_v = db.q1("SELECT COUNT(DISTINCT COALESCE(NULLIF(place_id,''), lower(business))) n FROM recs "
                 f"WHERE sender=? AND {db.SENT}", (u["phone"],))["n"]
     n_r = db.q1("SELECT COUNT(*) n FROM recs WHERE recipient=?", (u["phone"],))["n"]
-    initial = e((u["name"] or "?")[0].upper())
+    avatar = f'<div class="av">{e(u["name"][0].upper())}</div>' if u["name"] else ""
     brand = f'<a class="brand" href="{e(back)}" aria-label="Back to your Vouch chat">{BACK}' if back else '<div class="brand">'
     return f"""<div class="top">{brand}<div class="seal">{CHECK}</div>vouch{'</a>' if back else '</div>'}
-<div class="me"><span><b>{verified}</b> verified</span><div class="av">{initial}</div></div></div>
+<div class="me"><span><b>{verified}</b> verified</span>{avatar}</div></div>
 <nav class="seg"><a class="{'on' if active == 'v' else ''}" href="{e(root)}">Vouched · {n_v}</a><a class="{'on' if active == 'r' else ''}" href="{e(root)}/received">Received · {n_r}</a></nav>"""
 
 

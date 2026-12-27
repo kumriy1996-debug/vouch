@@ -46,6 +46,10 @@ async def checkin_loop():
         except Exception:
             log.exception("backup failed")
         try:
+            await asyncio.to_thread(webapp.send_due_emails, PUBLIC_BASE_URL)
+        except Exception:
+            log.exception("reminder emails failed")
+        try:
             n = await asyncio.to_thread(bot.send_due_checkins)
             if n:
                 log.info("sent %d check-ins", n)
@@ -174,7 +178,7 @@ BOTS = ("whatsapp", "facebookexternalhit", "bot", "crawler", "preview", "slack",
 
 
 @app.get("/r/{rec_id}")
-def open_rec(rec_id: str, request: Request):
+def open_rec(rec_id: str, request: Request, went: str = "", change: str = ""):
     """The link in the friend's message. Records the open, then goes straight to Google Maps.
     Recs made in the Vouch app show the rec card instead (the friend got a plain link, not a chat card)."""
     r = db.rec(rec_id)
@@ -189,28 +193,48 @@ def open_rec(rec_id: str, request: Request):
     if webapp.is_app_rec(r):
         webapp.claim(r, request.cookies.get("vouch", ""))  # a friend who also uses Vouch: it lands in their Received
         sender = db.user(r["sender"])
-        return HTMLResponse(webapp.friend_page(db.rec(rec_id), sender["name"] if sender else "", PUBLIC_BASE_URL, known=bool(viewer)))
+        return HTMLResponse(webapp.friend_page(db.rec(rec_id), sender["name"] if sender else "", PUBLIC_BASE_URL,
+                                               known=bool(viewer and viewer["agreed_at"]), ask_visit=bool(went), change=bool(change), saved=_saved(rec_id, viewer)))
     return RedirectResponse(r["maps_url"], status_code=302)
 
 
-@app.post("/r/{rec_id}/went", response_class=HTMLResponse)
-def rec_answer(rec_id: str, request: Request, a: str = Form(""), name: str = Form("")):
-    """The friend's answer. The first time, they also give their first name, so Vouch knows who they are from then on."""
+def _friend(rec_id, request):
+    """The app rec and whoever is looking at it (None if this browser is new to Vouch)."""
     r = db.rec(rec_id)
     if not r or not webapp.is_app_rec(r):
         raise HTTPException(404)
-    viewer = webapp.user(request.cookies.get("vouch", ""))
-    new_token = ""
-    if not viewer and name.strip():
-        viewer = webapp.new_user(name)
-        new_token = viewer["token"]
+    return r, webapp.user(request.cookies.get("vouch", ""))
+
+
+def _saved(rec_id, viewer):
+    return bool(viewer and db.rec(rec_id)["recipient"] == viewer["phone"])
+
+
+@app.post("/r/{rec_id}/went", response_class=HTMLResponse)
+def rec_answer(rec_id: str, request: Request, a: str = Form("")):
+    """One tap from the friend: when they'll go, whether they went, or how it was. No account needed."""
+    r, viewer = _friend(rec_id, request)
     if viewer:
         webapp.claim(r, viewer["token"])
+        webapp.agree(viewer)
     if not (viewer and viewer["phone"] == r["sender"]):  # only the friend's answer counts
-        webapp.answer(db.rec(rec_id), a)
+        webapp.answer(r, a, PUBLIC_BASE_URL)
     sender = db.user(r["sender"])
-    resp = HTMLResponse(webapp.friend_page(db.rec(rec_id), sender["name"] if sender else "", PUBLIC_BASE_URL, just_answered=a, known=True))
-    return _remember(resp, new_token) if new_token else resp
+    return webapp.friend_page(db.rec(rec_id), sender["name"] if sender else "", PUBLIC_BASE_URL, known=bool(viewer), just_tapped=True,
+                              saved=_saved(rec_id, viewer))
+
+
+@app.post("/r/{rec_id}/save")
+def rec_save(rec_id: str, request: Request, email: str = Form("")):
+    """The friend keeps the place. That makes them a Vouch user, still with nothing to fill in."""
+    r, viewer = _friend(rec_id, request)
+    viewer = viewer or webapp.new_user()
+    webapp.agree(viewer)
+    webapp.claim(r, viewer["token"])
+    if email.strip():
+        webapp.set_email(viewer, email, PUBLIC_BASE_URL)
+    been = r["answer"] in db.WENT  # after a visit they can send their own; before one, show the saved place
+    return _remember(RedirectResponse(f"/app/u/{viewer['token']}" + ("" if been else "/recs/received"), status_code=303), viewer["token"])
 
 
 @app.get("/photo/{rec_id}")
@@ -250,10 +274,11 @@ def admin(key: str = ""):
                 f"WHERE {db.SENT} ORDER BY recs.created_at DESC")
     n = len(rows)
     opened = sum(1 for r in rows if r["opened_at"])
-    went = sum(1 for r in rows if r["answer"] in ("loved", "fine"))
+    going = sum(1 for r in rows if r["plan"] in ("week", "month"))
+    went = sum(1 for r in rows if r["answer"] in db.WENT)
     trs = "".join(
         f"<tr><td>{pages.e(r['created_at'][:16].replace('T', ' '))}</td><td>{pages.e(r['sender_name'])}</td><td>{pages.e(r['recipient_name'])}</td>"
-        f"<td>{pages.e(r['business'])}</td><td>{'✓' if r['opened_at'] else ''}</td><td>{pages.e(r['answer'] or '')}</td></tr>" for r in rows)
+        f"<td>{pages.e(r['business'])}</td><td>{'✓' if r['opened_at'] else ''}</td><td>{pages.e(webapp.PLANS.get(r['plan'], ''))}</td><td>{pages.e(r['answer'] or '')}</td></tr>" for r in rows)
     k = pages.e(quote(key))
     people = "".join(
         f"<tr><td>{pages.e(u['name'])}</td><td>{pages.e((u['created_at'] or '')[:10])}</td>"
@@ -263,12 +288,12 @@ def admin(key: str = ""):
     on = lambda ok: "on" if ok else "off"
     volume = os.environ.get("RAILWAY_VOLUME_MOUNT_PATH", "")
     safe = bool(volume) and os.path.abspath(db.DATA_DIR).startswith(os.path.abspath(volume))
-    setup = f"Google Maps {on(services.GOOGLE_MAPS_API_KEY)} · Voice notes {on(services.OPENAI_API_KEY)} · Storage " + \
+    setup = f"Google Maps {on(services.GOOGLE_MAPS_API_KEY)} · Voice notes {on(services.OPENAI_API_KEY)} · Email {on(services.email_on())} · Storage " + \
         ("on a Railway volume" if safe else "not on a Railway volume, so an update can erase it")
     return f"""<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Vouch pilot</title>
 <style>body{{font-family:Inter,-apple-system,sans-serif;margin:24px;color:#111}}table{{border-collapse:collapse;width:100%;font-size:14px}}td,th{{text-align:left;padding:8px;border-bottom:1px solid #eee}}</style>
-<h2>Vouch pilot</h2><p>{n} recs sent · {opened} opened · {went} verified</p>
-<table><tr><th>When (UTC)</th><th>From</th><th>To</th><th>Place</th><th>Opened</th><th>Answer</th></tr>{trs}</table>
+<h2>Vouch pilot</h2><p>{n} recs sent · {opened} opened · {going} plan to go · {went} verified</p>
+<table><tr><th>When (UTC)</th><th>From</th><th>To</th><th>Place</th><th>Opened</th><th>Plan</th><th>Answer</th></tr>{trs}</table>
 <h2>People</h2><p>If someone loses their link, make a new one and text it to them. Their old link stops working.</p>
 <table><tr><th>Name</th><th>Joined</th><th></th></tr>{people}</table>
 <h2>Setup</h2><p>{setup}</p><p><a href="/admin/backup?key={k}">Download a backup</a></p>"""
@@ -351,10 +376,12 @@ def app_start(request: Request):
 
 
 @app.post("/app/start")
-def app_start_post(name: str = Form("")):
-    if not name.strip():
-        return HTMLResponse(webapp.start_page("Add your first name."))
-    u = webapp.new_user(name)
+def app_start_post(text: str = Form("")):
+    """Their first rec. No sign-up: the name comes later, on the card, when they send it."""
+    if not text.strip():
+        return HTMLResponse(webapp.start_page())
+    u = webapp.new_user()
+    webapp.handle(u, text[:500])
     return _remember(RedirectResponse(f"/app/u/{u['token']}", status_code=303), u["token"])
 
 
@@ -406,9 +433,46 @@ async def app_say(token: str, request: Request):
 
 
 @app.post("/app/u/{token}/shared/{rec_id}")
-def app_shared(token: str, rec_id: str):
-    webapp.mark_shared(_app_user(token), rec_id)
+def app_shared(token: str, rec_id: str, name: str = Form(""), nudge: str = Form("")):
+    u = _app_user(token)
+    webapp.set_name(u, name)
+    webapp.mark_shared(u, rec_id, nudge=bool(nudge))
     return {"ok": True}
+
+
+@app.post("/app/u/{token}/name")
+def app_name(token: str, name: str = Form("")):
+    webapp.set_name(_app_user(token), name)
+    return {"ok": True}
+
+
+@app.post("/app/u/{token}/email")
+def app_email(token: str, email: str = Form("")):
+    webapp.set_email(_app_user(token), email, PUBLIC_BASE_URL)
+    return RedirectResponse(f"/app/u/{token}", status_code=303)
+
+
+@app.get("/app/u/{token}/email-off", response_class=HTMLResponse)
+def app_email_off(token: str):
+    _app_user(token)
+    return webapp.email_off_page()
+
+
+@app.post("/app/u/{token}/email-off", response_class=HTMLResponse)
+def app_email_off_save(token: str):
+    db.x("UPDATE users SET email=NULL WHERE phone=?", (_app_user(token)["phone"],))
+    return webapp.email_off_page(done=True)
+
+
+@app.get("/app/lost", response_class=HTMLResponse)
+def app_lost():
+    return webapp.lost_page()
+
+
+@app.post("/app/lost", response_class=HTMLResponse)
+def app_lost_send(background: BackgroundTasks, email: str = Form("")):
+    background.add_task(webapp.lost_link, email, PUBLIC_BASE_URL)  # same answer either way, so it doesn't reveal who's on Vouch
+    return webapp.lost_page(sent=True)
 
 
 @app.get("/app/u/{token}/rec/{rec_id}", response_class=HTMLResponse)

@@ -17,6 +17,9 @@ ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "")
 CLAUDE_MODEL = os.environ.get("CLAUDE_MODEL", "claude-sonnet-5-5")
 GOOGLE_MAPS_API_KEY = os.environ.get("GOOGLE_MAPS_API_KEY", "")
 OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "")
+# Email (resend.com), optional. Until both are set, Vouch never asks anyone for an email address.
+RESEND_API_KEY = os.environ.get("RESEND_API_KEY", "")
+EMAIL_FROM = os.environ.get("EMAIL_FROM", "")  # e.g. Vouch <hello@yourdomain.com>, on a domain verified in Resend
 TWILIO_ACCOUNT_SID = os.environ.get("TWILIO_ACCOUNT_SID", "")
 TWILIO_AUTH_TOKEN = os.environ.get("TWILIO_AUTH_TOKEN", "")
 TWILIO_WHATSAPP_FROM = os.environ.get("TWILIO_WHATSAPP_FROM", "whatsapp:+14155238886")
@@ -261,6 +264,19 @@ def transcribe(audio, content_type):
                    files={"file": (f"note.{ext}", audio, content_type)}, data={"model": "whisper-1"}, timeout=120)
     r.raise_for_status()
     return r.json().get("text", "").strip()
+
+
+def email_on():
+    return bool(RESEND_API_KEY and EMAIL_FROM)
+
+
+def send_email(to, subject, text):
+    r = httpx.post("https://api.resend.com/emails", headers={"Authorization": f"Bearer {RESEND_API_KEY}"},
+                   json={"from": EMAIL_FROM, "to": [to], "subject": subject, "text": text}, timeout=30)
+    if r.status_code >= 300:
+        log.error("email failed %s: %s", r.status_code, r.text[:400])
+        return False
+    return True
 
 
 def b64(data):

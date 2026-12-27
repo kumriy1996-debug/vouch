@@ -18,7 +18,8 @@ CREATE TABLE IF NOT EXISTS users (
     created_at TEXT,
     last_inbound_at TEXT,            -- for WhatsApp's 24-hour reply window
     share_token TEXT,                -- public slug for "Share this list" (never the secret one above)
-    agreed_at TEXT                   -- when they signed up under the consent line
+    agreed_at TEXT,                  -- when they acted under the consent line
+    email TEXT                       -- optional, for reminders and getting back in
 );
 CREATE TABLE IF NOT EXISTS contacts (     -- each user's own "address book" of people they vouch to
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -34,8 +35,9 @@ CREATE TABLE IF NOT EXISTS recs (
     created_at TEXT,
     opened_at TEXT,
     checkin_due TEXT, checkin_sent_at TEXT, checkin_count INTEGER DEFAULT 0,
-    answer TEXT,                     -- loved | fine | not_yet
-    answered_at TEXT
+    answer TEXT,                     -- went (not rated yet) | loved | fine | not_for_me | not_yet
+    answered_at TEXT,
+    plan TEXT, plan_at TEXT          -- "Think you'll go?": week | month | someday | no
 );
 CREATE TABLE IF NOT EXISTS pending (      -- a question Vouch is waiting on (which Alexandra? share her contact?)
     phone TEXT PRIMARY KEY, kind TEXT, data TEXT, created_at TEXT
@@ -66,10 +68,11 @@ def conn():
 def init():
     with closing(conn()) as c, c:
         c.executescript(SCHEMA)
-        have = {r["name"] for r in c.execute("PRAGMA table_info(users)")}
-        for col in ("share_token", "agreed_at"):  # databases made before these columns existed
-            if col not in have:
-                c.execute(f"ALTER TABLE users ADD COLUMN {col} TEXT")
+        for table, cols in (("users", ("share_token", "agreed_at", "email")), ("recs", ("plan", "plan_at"))):
+            have = {r["name"] for r in c.execute(f"PRAGMA table_info({table})")}
+            for col in cols:  # databases made before these columns existed
+                if col not in have:
+                    c.execute(f"ALTER TABLE {table} ADD COLUMN {col} TEXT")
         for r in c.execute("SELECT phone FROM users WHERE share_token IS NULL").fetchall():
             c.execute("UPDATE users SET share_token=? WHERE phone=?", (secrets.token_urlsafe(9), r["phone"]))
 
@@ -206,12 +209,15 @@ SENT = ("(recs.sender NOT LIKE 'app:%' OR COALESCE(recs.opened_at, '') != '' "
         "OR EXISTS (SELECT 1 FROM events WHERE events.rec_id=recs.id AND events.kind='shared'))")
 
 
+WENT = ("went", "loved", "fine", "not_for_me")  # answers that mean the friend really went
+
+
 def rec(rec_id):
     return q1("SELECT * FROM recs WHERE id=?", (rec_id,))
 
 
 def verified_count(sender):
-    return q1("SELECT COUNT(*) n FROM recs WHERE sender=? AND answer IN ('loved','fine')", (sender,))["n"]
+    return q1(f"SELECT COUNT(*) n FROM recs WHERE sender=? AND answer IN {WENT}", (sender,))["n"]
 
 
 def log_event(rec_id, kind, ua=""):
