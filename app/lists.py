@@ -154,7 +154,8 @@ def read(text, cities=(), here="", called=""):
             if exact:
                 name, note = exact[0], exact[1]
             there = known.get(_bare(d)) or (d if _bare(d) in _bare(line) else "") if d else ""
-            out.append({"name": name[:120], "note": note[:300], "city": there or city, "lists": [x for x in [heading or called or kind] if x],
+            out.append({"name": name[:120], "note": note[:300], "city": there or city, "lists": list(dict.fromkeys(x for x in ([called or heading or kind] if exact else [heading or called or kind, called]) if x)),
+                        "instead": heading if exact and called else "",  # their name for a Google Maps list, over Google's
                         "address": exact[2] if exact and len(exact) > 2 else None})
     return out
 
@@ -176,6 +177,7 @@ def add(phone, text, here="", called=""):
                 old["note"] = ""
                 db.x("UPDATE saved_places SET name=? WHERE id=?", (p["name"], old["id"]))
         if old:  # already there: only what's new about it
+            old["lists"] = [l for l in old["lists"] if not p["instead"] or _bare(l) != _bare(p["instead"]) or l in p["lists"]]
             old["lists"] += [l for l in p["lists"] if l not in old["lists"]]
             old["note"] = old["note"] or p["note"]
             db.x("UPDATE saved_places SET lists=?, note=? WHERE id=?", (json.dumps(old["lists"]), old["note"], old["id"]))
@@ -465,12 +467,13 @@ h1,p{margin:0}svg{flex:none}[hidden]{display:none!important}input,textarea{borde
 .big,h1,.sm{font-family:var(--serif);font-weight:500;letter-spacing:-.018em;line-height:1.2}.big em,.sm em{font:400 .78em -apple-system,Geist,sans-serif;letter-spacing:-.01em;color:var(--grey);font-variant-numeric:tabular-nums}
 .sm{position:absolute;left:60px;right:60px;text-align:center;color:var(--ink);opacity:0;transform:translateY(6px);transition:.2s;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.sm em{margin-left:.35em}.small .sm{opacity:1;transform:none}
 .scroll{flex:1;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none}.scroll::-webkit-scrollbar{display:none}
-.cities{padding:4px 24px 120px}.cities a{display:flex;flex-wrap:wrap;align-items:baseline;padding:15px 0;font-size:22px;border-bottom:.5px solid var(--edge)}.cities a:last-child{border:0}.cities em{margin-left:auto;font-size:17px}.cities small{width:100%;margin-top:2px;font:400 15px/1.3 -apple-system,Geist,sans-serif;letter-spacing:-.01em;color:var(--grey)}
+.cities{padding:4px 24px 120px}.cities a{display:flex;flex-wrap:wrap;align-items:baseline;padding:15px 0;font-size:22px;border-bottom:.5px solid var(--edge)}.cities a:last-child{border:0}.cities em{margin-left:auto;font-size:17px}.cities small{width:100%;margin-top:2px;font:400 15px/1.3 -apple-system,Geist,sans-serif;letter-spacing:-.01em;color:var(--grey);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cities.near{padding-bottom:8px}.cities span,.title span{display:inline-block;overflow-wrap:anywhere}
 .title{padding:2px 24px 12px;font-size:29px}.title em{margin-left:.35em}
 .row{width:100%;display:flex;align-items:center;gap:14px;min-height:52px;padding:7px 24px;font-weight:500;line-height:1.3}.row small{display:block;font-size:15px;font-weight:400;color:var(--grey)}.grow{flex:1;overflow-wrap:anywhere}
 .names{padding-bottom:170px}.long .names{padding-right:20px}.long .title{padding-right:44px}
 .row>.grow{min-height:44px;display:flex;flex-direction:column;justify-content:center}.mark{width:44px;height:44px;margin:0 -11px 0 -8px;display:grid;place-items:center;flex:none}button.mark i{width:22px;height:22px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--mark);display:grid;place-items:center;color:var(--grey)}button.mark svg{opacity:0;transform:scale(.4);transition:.2s}.mark[aria-pressed=true] i{box-shadow:none}.mark[aria-pressed=true] svg{opacity:1;transform:none}.face{width:24px;height:24px;border-radius:50%;background:var(--mark);display:grid;place-items:center;font:600 11px -apple-system,Geist,sans-serif;flex:none}.face+.face{margin-left:-20px;box-shadow:0 0 0 2px var(--bg)}.seal{width:22px;height:22px;border-radius:50%;background:var(--mark);color:var(--on-mark);display:grid;place-items:center;flex:none}
+.pal{display:flex;align-items:center;gap:14px;min-height:64px;padding:8px 24px;font-weight:500;line-height:1.3}.pal .face{width:40px;height:40px;font-size:16px}.pal small{display:block;font-size:15px;font-weight:400;color:var(--grey);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .none{padding:60px 24px;text-align:center;color:var(--grey)}
 .dock{position:absolute;z-index:2;left:0;right:0;bottom:0;padding-top:26px;background:linear-gradient(transparent,var(--bg) 34px)}
 .words{display:flex;gap:22px;overflow-x:auto;scrollbar-width:none;padding:0 24px;scroll-behavior:smooth}.words::-webkit-scrollbar{display:none}.words button{flex:none;min-height:46px;font-weight:500;color:var(--grey);transition:color .2s}.words .on{color:var(--ink);font-weight:600}
@@ -481,7 +484,7 @@ h1,p{margin:0}svg{flex:none}[hidden]{display:none!important}input,textarea{borde
 .az{position:absolute;z-index:3;right:0;top:calc(env(safe-area-inset-top) + 64px);bottom:calc(env(safe-area-inset-bottom) + 142px);width:34px;display:flex;flex-direction:column;justify-content:center;touch-action:none;user-select:none;-webkit-user-select:none;cursor:pointer;font-size:11px;font-weight:600;letter-spacing:0;color:var(--dim)}.az:empty,.kb .az{display:none}.az span{flex:0 1 21px;min-height:0;display:grid;place-items:center;transform-origin:right;transition:transform .16s ease-out,color .2s}.az .on{color:var(--ink)}
 #letter{position:absolute;z-index:4;right:78px;width:84px;height:84px;border-radius:50%;display:grid;place-items:center;font:500 42px var(--serif);pointer-events:none}
 .hello{flex:1;display:flex;flex-direction:column;justify-content:center;padding:0 24px}.hello h1{font-size:30px;text-wrap:balance}.hello p{color:var(--grey);margin-top:12px}.foot{padding:10px 20px calc(env(safe-area-inset-bottom) + 16px)}
-.btn{display:grid;place-items:center;width:100%;height:54px;border-radius:27px;background:var(--ink);color:var(--on-ink);font-weight:600}.btn:disabled{opacity:.5}
+.btn{display:grid;place-items:center;width:100%;height:54px;border-radius:27px;background:var(--ink);color:var(--on-ink);font-weight:600}.btn:disabled{opacity:.5}.btn.busy{display:flex;justify-content:center;gap:10px;opacity:1}.spin{width:18px;height:18px;border-radius:50%;border:2px solid;border-right-color:transparent;animation:spin .8s linear infinite}.none .spin{display:block;width:22px;height:22px;margin:0 auto 14px}@keyframes spin{to{transform:rotate(1turn)}}@keyframes dim{50%{opacity:.3}}
 .quiet{min-height:48px;display:grid;place-items:center;font-size:16px;color:var(--grey)}
 dialog{width:100%;max-width:480px;max-height:calc(92dvh - var(--kb));margin:auto auto var(--kb);border:0;border-radius:32px 32px 0 0;padding:32px 24px calc(env(safe-area-inset-bottom) + 14px);background:var(--card);color:var(--ink);overscroll-behavior:contain}dialog[open]{animation:up .4s cubic-bezier(.2,.85,.25,1)}@keyframes up{from{transform:translateY(100%)}}dialog::backdrop{background:rgba(0,0,0,.5)}
 dialog h1{font-size:25px;margin-bottom:16px;overflow-wrap:anywhere}dialog h1.p{font-size:29px;margin:0}dialog .btn{margin:16px 0 8px}
@@ -493,7 +496,7 @@ textarea{display:block;width:100%;height:min(34dvh,calc(100dvh - var(--kb) - 300
 .words2{width:100%;height:50px;padding:0 16px;border-radius:16px;background:var(--fill)}
 #toast{position:absolute;z-index:5;left:50%;transform:translateX(-50%);white-space:nowrap;bottom:calc(env(safe-area-inset-bottom) + 146px);padding:0 18px;height:42px;display:flex;align-items:center;gap:16px;border-radius:21px;background:var(--mark);color:var(--on-mark);font-size:15px;font-weight:500}#toast button{height:42px;font-weight:600}
 @view-transition{navigation:auto}::view-transition-group(title){animation-duration:.38s;animation-timing-function:cubic-bezier(.3,.9,.25,1)}
-@media(prefers-reduced-motion:reduce){*,::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation:none!important;transition:none!important}}
+@media(prefers-reduced-motion:reduce){*,::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation:none!important;transition:none!important}.spin{animation:dim 1.6s infinite!important}}
 """
 
 ADD = '<svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M10 2v16M2 10h16"/></svg>'
@@ -516,9 +519,20 @@ def big(tag, name, n, sub="", attrs=""):
 
 def city_link(base, city, places):
     if city:
-        return big("a", city, len(places), attrs=f'href="{e(pages.link(base, city=city))}"')
+        named = Counter(l for p in places for l in p["lists"] if l not in services.KINDS)  # the names they gave, not Claude's kinds
+        return big("a", city, len(places), ", ".join(l for l, _ in named.most_common()), f'href="{e(pages.link(base, city=city))}"')
     lists = {l for p in places for l in p["lists"]}
     return big("a", lists.pop() if len(lists) == 1 else "Somewhere", len(places), "Which city?", f'href="{e(pages.link(base, city=NOWHERE))}"')
+
+
+def friends_rows(base, places):
+    """Each friend with something to show: who, and where their places are. People don't look like cities."""
+    by = {}
+    for p in places:
+        by.setdefault((p["of"], p["who"]), Counter())[p["city"] or "Somewhere"] += 1
+    return "".join(f'<a class="pal" href="{e(pages.link(base, of=of))}"><i class="face" aria-hidden="true">{e(who[:1].upper())}</i><span>{e(who)}'
+                   f'<small>{e(", ".join(c for c, _ in cities.most_common()))}</small></span></a>'
+                   for (of, who), cities in sorted(by.items(), key=lambda x: -x[1].total()))
 
 
 def row(p, vouched, friends, sub=""):
@@ -558,7 +572,7 @@ def friend_page(u, of, city=""):
         p["saved"] = (p["city"], _bare(p["name"])) in mine
     names = [l for l, _ in Counter(l for p in places for l in p["lists"]).most_common()]
     title = f"{who}’s {city if city != NOWHERE else 'places'}"
-    save_all = '<div class="been"><button data-do="saveall">Save all</button></div>' if not all(p["saved"] for p in places) else ""
+    save_all = '<div class="been"><button data-do="saveall">Save all</button></div>' if sum(not p["saved"] for p in places) > 1 else ""
     back = pages.link(base, of=of) if len(counts) > 1 else base
     return shell(title, _city_body(title, places, names, save_all, back, vouched_for(phone), lambda p: []), {**data, "city": city, "lists": names})
 
@@ -594,9 +608,8 @@ def lists_page(u, city=""):
         extra = f'{ask}<div class="been"><button data-been-is="false" aria-pressed="false">Want to try</button><button data-been-is="true" aria-pressed="false">Been</button>{seen}</div>'
         return shell(name, _city_body(name, places, names, extra, base, vouched, friends, add_button), {**data, "lists": names, "shared": shared})
     tabs = f'<div class="top"><a class="back" href="{chat}" aria-label="Back to your chat">{pages.BACK}</a><a href="{chat}/recs">Vouched</a><a href="{chat}/recs/received">Received</a><a class="on" href="{base}">My Lists</a></div>'
-    friends = Counter((p["of"], p["who"]) for p in friends_places(phone))
-    theirs = '<h2 class="part">Friends</h2><div class="cities">' + "".join(
-        big("a", who, n, attrs=f'href="{e(pages.link(base, of=of))}"') for (of, who), n in friends.most_common()) + "</div>" if friends else ""
+    friends = friends_rows(base, friends_places(phone))
+    theirs = f'<h2 class="part">Friends’ lists</h2>{friends}' if friends else ""
     if not everything and not friends:
         return shell("My Lists", tabs + f'<div class="hello"><h1>{HELLO}</h1><p>{QUIET}</p></div><div class="foot"><button class="btn" data-add>Add a list</button></div>', data)
     cities = "".join(city_link(base, c, by_city[c]) for c in order)
@@ -616,10 +629,10 @@ def found(u, q):
     base = f"/app/u/{u['token']}/lists"
     cities = "".join(big("a", c, n, attrs=f'href="{e(pages.link(base, city=c))}"') for c, n in counts.most_common())
     theirs, mine = friends_places(u["phone"]), {(p["city"], _bare(p["name"])) for p in everything}
-    cities += "".join(big("a", who, n, attrs=f'href="{e(pages.link(base, of=of))}"') for (of, who), n in Counter((p["of"], p["who"]) for p in theirs if fits(p["who"])).items())
+    people = friends_rows(base, [p for p in theirs if fits(p["who"])])
     hits = [p for p in everything if fits(p["name"])] + [p for p in theirs if fits(p["name"]) and (p["city"], _bare(p["name"])) not in mine]
     rows = "".join(row(p, vouched, friends, _whose(p)) for p in hits[:LONG])
-    return (f'<div class="cities near">{cities}</div>' if cities else "") + (f'<div class="names">{rows}</div>' if rows else "") or f'<div class="none">{NO_NAME}</div>'
+    return (f'<div class="cities near">{cities}</div>' if cities else "") + people + (f'<div class="names">{rows}</div>' if rows else "") or f'<div class="none">{NO_NAME}</div>'
 
 
 def _whose(p, city=""):
@@ -643,7 +656,7 @@ SHEETS = f"""<dialog id="add" aria-label="Add a list"><form id="addform"><h1>Add
 <dialog id="place"></dialog>"""
 
 JS = f"var TICK={json.dumps(TICK)},ADD={json.dumps(ADD)},LONG={LONG};" + r"""
-var $=function(id){return document.getElementById(id)},app=document.querySelector('.app'),scroll=$('scroll'),az=$('az'),sheet=$('place'),calm=matchMedia('(prefers-reduced-motion:reduce)').matches,list='',open=null,held=false,be='',opened=null;
+var SPIN='<i class="spin"></i>',$=function(id){return document.getElementById(id)},app=document.querySelector('.app'),scroll=$('scroll'),az=$('az'),sheet=$('place'),calm=matchMedia('(prefers-reduced-motion:reduce)').matches,list='',open=null,held=false,be='',opened=null;
 function esc(s){var d=document.createElement('i');d.textContent=s;return d.innerHTML.replace(/"/g,'&quot;');}
 function plain(s){return s.normalize('NFD').replace(/[\u0300-\u036f’']/g,'').toLowerCase();}
 function post(path,fields){var f=new FormData();for(var k in fields)f.append(k,fields[k]);return fetch(D.base+path,{method:'POST',body:f}).then(function(r){if(!r.ok)throw 0;return r.json();});}
@@ -663,7 +676,7 @@ function refit(){var q=plain($('q').value).split(/\s+/).filter(Boolean),n=0,all=
  rows().forEach(function(r){var p=r.p||(r.p=data(r)),name=' '+plain(p.name),on=(!list||p.lists.indexOf(list)>=0)&&(!be||String(p.been)===be),hit=on&&q.every(function(w){return name.indexOf(' '+w)>=0});r.hidden=!hit;all+=on;n+=hit;});
  $('picks').hidden=true;$('found').hidden=false;who();$('none').hidden=n>0;$('none').innerHTML=q.length?D.none:be==='true'?'Nothing yet. Tap the circle once you’ve been.':'You’ve been to all of them.';count(all);rail();}
 // A question, answered from the lists, best first: "date night with a patio".
-function ask(){clearTimeout(soon);var q=$('q').value.trim(),mine=++turn;if(!q)return;var into=$('picks');if(az){az.innerHTML='';$('none').hidden=true;}else $('cities').hidden=true;$('found').hidden=true;into.hidden=false;into.innerHTML='<div class="none">Thinking</div>';scroll.scrollTop=0;
+function ask(){clearTimeout(soon);var q=$('q').value.trim(),mine=++turn;if(!q)return;var into=$('picks');if(az){az.innerHTML='';$('none').hidden=true;}else $('cities').hidden=true;$('found').hidden=true;into.hidden=false;into.innerHTML='<div class="none">'+SPIN+'Thinking</div>';scroll.scrollTop=0;
  fetch(D.base+'/ask?q='+encodeURIComponent(q)+'&city='+encodeURIComponent(D.city)+'&of='+(D.of||0)).then(function(r){if(!r.ok)throw 0;return r.text();}).catch(function(){return '<div class="none">That one got away from me. Try again?</div>';}).then(function(h){if(mine===turn)into.innerHTML=h;});}
 function count(to){var els=document.querySelectorAll('.title em,.sm em'),from=+els[0].textContent.replace(/\D/g,''),t0=performance.now(),ms=calm?0:360;
  (function f(t){var k=ms?Math.min(1,Math.max(0,(t-t0)/ms)):1,v=Math.round(from+(to-from)*(1-Math.pow(1-k,3)));els.forEach(function(x){x.textContent=v.toLocaleString('en')});if(k<1)requestAnimationFrame(f);})(t0);}
@@ -740,8 +753,9 @@ document.addEventListener('submit',function(ev){ev.preventDefault();var f=ev.tar
  if(f.elements.text.value.trim())bring([]);});
 
 // Adding a list: what's in the box, and any photos or files.
-function bring(files){var f=$('addform'),b=f.querySelector('.btn'),say=$('say');if(b.disabled)return;b.disabled=$('files').disabled=true;b.textContent='Reading it';say.hidden=true;
- function stop(t){b.disabled=$('files').disabled=false;b.textContent='Add';$('files').value='';say.textContent=t;say.hidden=false;}
+function bring(files){var f=$('addform'),b=f.querySelector('.btn'),say=$('say');if(b.disabled)return;b.disabled=$('files').disabled=true;b.classList.add('busy');b.innerHTML=SPIN+'Reading it';say.hidden=true;if(document.activeElement)document.activeElement.blur();
+ var slow=setTimeout(function(){say.textContent='A long list takes a few seconds.';say.hidden=false;},4000);
+ function stop(t){clearTimeout(slow);b.classList.remove('busy');b.disabled=$('files').disabled=false;b.textContent='Add';$('files').value='';say.textContent=t;say.hidden=false;}
  Promise.all(files.map(shrink)).then(function(parts){var d=new FormData();d.append('text',f.elements.text.value);d.append('called',f.elements.called.value);d.append('city',D.city);[].concat.apply([],parts).forEach(function(x){d.append('files',x,x.name)});
   return fetch(D.base+'/paste',{method:'POST',body:d});}).then(function(r){if(!r.ok)throw 0;return r.json();}).then(function(r){if(r.say)return stop(r.say);later({t:r.done,batch:r.batch,ask:r.ask&&r.city==='-'});location.href=D.base+(r.city?'?city='+encodeURIComponent(r.city):'');}).catch(function(){stop('That one got away from me. Try again?');});}
 // A photo, small enough to send quickly. A long screenshot goes in pieces that overlap a little, so its words stay readable.
