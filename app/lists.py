@@ -118,11 +118,12 @@ def _tidy(line):
 def read(text, cities=(), here="", called=""):
     """A pasted list as places: name, note, city and lists. cities: ones they already have. here and called: the city
     they're looking at and the name they gave the list, for places whose own headings say nothing else."""
-    lines = [l.strip()[:300].replace("|", "/") for l in text.splitlines() if _bare(l)]
+    lines = [l.strip(" \t")[:300].replace("|", "/") for l in text.splitlines() if _bare(l)]
     starts = range(0, len(lines), CHUNK)
-    numbered = lambda a: "\n".join(f"{n}. {lines[n]}" for n in range(a, min(a + CHUNK, len(lines))))
+    plain = [" - ".join(x for x in l.split(services.EXACT) if x) for l in lines]
+    numbered = lambda a: "\n".join(f"{n}. {plain[n]}" for n in range(a, min(a + CHUNK, len(lines))))
     with ThreadPoolExecutor(max_workers=6) as pool:
-        said = "\n".join(pool.map(lambda a: services.sort_lines(numbered(a), "\n".join(lines[max(0, a - 5):a])), starts))
+        said = "\n".join(pool.map(lambda a: services.sort_lines(numbered(a), "\n".join(plain[max(0, a - 5):a])), starts))
     answers = {}
     for row in said.splitlines():
         n, _, rest = row.partition("|")
@@ -131,7 +132,11 @@ def read(text, cities=(), here="", called=""):
     known = {_bare(c): c for c in cities}
     out, city, heading, fresh = [], here, "", False
     for n, line in enumerate(lines):
-        for what, a, b, c, d, *_ in answers.get(n) or [["place", "", "", "", "", ""]]:  # Claude missed a line: keep it as it is
+        said_of = answers.get(n) or [["place", "", "", "", "", ""]]  # Claude missed a line: keep it as it is
+        exact = line.split(services.EXACT) if services.EXACT in line else None
+        if exact:  # from Google Maps: the name and note are known, Claude only says the kind and the city
+            said_of = [next((x for x in said_of if x[0] == "place"), ["place", "", "", "", "", ""])]
+        for what, a, b, c, d, *_ in said_of:
             if what == "skip":
                 continue
             if what == "heading":
@@ -145,9 +150,12 @@ def read(text, cities=(), here="", called=""):
             sure = bool(_bare(a)) and _bare(a) in _bare(line)  # never a name that isn't in their list
             name = a if sure else _tidy(line)
             note = b if sure and _bare(b) in _bare(line) else ""
-            kind = c if sure and c in services.KINDS else ""
+            kind = c if (sure or exact) and c in services.KINDS else ""
+            if exact:
+                name, note = exact[0], exact[1]
             there = known.get(_bare(d)) or (d if _bare(d) in _bare(line) else "") if d else ""
-            out.append({"name": name[:120], "note": note[:300], "city": there or city, "lists": [x for x in [heading or called or kind] if x]})
+            out.append({"name": name[:120], "note": note[:300], "city": there or city, "lists": [x for x in [heading or called or kind] if x],
+                        "address": exact[2] if exact and len(exact) > 2 else None})
     return out
 
 
@@ -162,6 +170,11 @@ def add(phone, text, here="", called=""):
     for p in places:
         p["lists"] = [names.setdefault((p["city"], _bare(l)), l) for l in p["lists"]]
         old = have.get((p["city"], _bare(p["name"])))
+        if p["address"] is not None:  # until Dec 28, part of the name or address could end up as the note: put that right
+            old = old or next((o for o in mine if o["city"] == p["city"] and o["note"] and _bare(o["name"] + o["note"]) == _bare(p["name"])), None)
+            if old and old["note"] and _bare(old["note"]) in _bare(p["name"] + " " + p["address"]):
+                old["note"] = ""
+                db.x("UPDATE saved_places SET name=? WHERE id=?", (p["name"], old["id"]))
         if old:  # already there: only what's new about it
             old["lists"] += [l for l in p["lists"] if l not in old["lists"]]
             old["note"] = old["note"] or p["note"]

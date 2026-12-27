@@ -1510,3 +1510,17 @@ def test_android_can_share_to_vouch(env, monkeypatch):
     path, _, _ = _lists(env, monkeypatch)
     target = env.client.get(path + "/manifest.json").json()["share_target"]
     assert target["action"] == path + "/lists" and env.client.get(target["action"], params={"add": "x"}).status_code == 200
+
+
+def test_a_google_maps_place_keeps_its_exact_name_and_note(env, monkeypatch):
+    said = {"Restos": ["heading | Paris | Restos"], "Doki": ["place | DokiDoki Marbeuf | Finest Handroll Bar | Restaurants |"],
+            "Grand": ["place | Le Grand Café | Rotonde Clémenceau | Restaurants |"], "Septime": ["skip"]}
+    path, paste, mine = _lists(env, monkeypatch, said)
+    paste("Restos\nDokiDoki Marbeuf - Finest Handroll Bar\nLe Grand Café, Rotonde Clémenceau")  # how they were saved before
+    assert mine()["DokiDoki Marbeuf"]["note"] and mine()["Le Grand Café"]["note"]
+    spot = lambda name, note, address: [None, [None, None, "", None, address], name, note]
+    _google_list(monkeypatch, [spot("DokiDoki Marbeuf - Finest Handroll Bar", "", "11 Rue Marbeuf, 75008 Paris"),
+                               spot("Le Grand Café", "", "Rotonde Clémenceau, 75008 Paris"), spot("Septime", "book early", "80 Rue de Charonne, 75011 Paris")])
+    assert paste("https://maps.app.goo.gl/list")["done"] == "Added 1 place"  # the two are put right, not added again
+    assert {n: (p["city"], p["note"]) for n, p in mine().items()} == {
+        "DokiDoki Marbeuf - Finest Handroll Bar": ("Paris", ""), "Le Grand Café": ("Paris", ""), "Septime": ("Paris", "book early")}
