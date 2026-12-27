@@ -33,6 +33,7 @@ log = logging.getLogger("vouch")
 
 # How Vouch talks: the friend who remembers. See "Vouch's persona" in BRIEF.md before changing a line.
 OPENER = "Where do you send everyone?"
+HELLO = "Send a friend somewhere you love. I’ll tell you when they love it."
 ASK = "A place, and who it’s for"
 NOT_UNDERSTOOD = "Give me a place and a person. I’ll take it from there."
 NO_VOICE = "I can’t hear voice notes yet. Type it for now."
@@ -362,6 +363,10 @@ p{margin:0}
 .log{flex:1 1 0;min-height:0;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:12px 16px 16px;display:flex;flex-direction:column;gap:8px}
 .log{-webkit-mask-image:linear-gradient(transparent,black 14px);mask-image:linear-gradient(transparent,black 14px)}
 .log:before{content:"";flex-grow:1}.log>*{flex-shrink:0}
+.hello{margin:auto;padding-bottom:20px;text-align:center}.hello:not(:only-child){display:none}
+.hello .seal{width:48px;height:48px;border-radius:24px;margin:0 auto 24px}.hello .seal svg{width:20px;height:20px}
+.hello h1{margin:0;max-width:290px;font-size:24px;font-weight:600;line-height:1.3;letter-spacing:-.02em;text-wrap:balance}
+.app:has(.hello:only-child) .log:before{display:none}.app:has(.hello:only-child) .head>.seal,.app:has(.hello:only-child) .head>b{visibility:hidden}
 .when{align-self:center;font-size:12px;color:var(--grey);margin:10px 0 2px}
 .me,.vo{max-width:80%;padding:10px 16px;white-space:pre-wrap;overflow-wrap:anywhere}
 .me{align-self:flex-end;background:var(--mark);color:var(--on-mark);border-radius:20px 20px 6px 20px;margin-top:10px}
@@ -444,10 +449,15 @@ if(vv){window.addEventListener('orientationchange',function(){full=0});vv.addEve
 """
 
 
+def hello():
+    """An empty chat says what Vouch is, in one line. It leaves with the first message."""
+    return f'<div class="hello"><span class="seal">{CHECK}</span><h1>{HELLO}</h1></div>'
+
+
 def start_page():
-    """The first screen is already the chat: Vouch asks, you answer."""
+    """The first screen is already the chat: what Vouch is, and the text box."""
     lost = '<a class="right grey" href="/app/lost">Been here before</a>' if services.email_on() else ""
-    body = f"""<div class="app">{head_bar(right=lost)}<div class="log" id="log"><div class="vo">{OPENER}</div></div>
+    body = f"""<div class="app">{head_bar(right=lost)}<div class="log" id="log">{hello()}</div>
 <div class="foot"><form method="post" action="/app/start"><input name="text" placeholder="{ASK}" aria-label="{ASK}" autocomplete="off" enterkeyhint="send" required maxlength="500">
 <button class="mic send" aria-label="Send">{SEND}</button></form></div></div>
 <script>{FIT}
@@ -608,7 +618,7 @@ def timeline(u, base_url):
     if len(recs) == 1 and not unsent and services.email_on() and not u["email"]:
         out.append(f'<div class="vo">Want me to write when {e(first(friend_name(recs[0])))} goes?</div><form class="mail" method="post" action="/app/u/{e(u["token"])}/email">'
                    '<input class="line" type="email" name="email" placeholder="Your email" aria-label="Your email" autocomplete="email" required><button>Yes</button></form>')
-    return "".join(out) or f'<div class="vo">{OPENER}</div>'
+    return "".join(out) or hello()
 
 
 # While you talk, this takes the text box's place: X to drop it, the wave shows it hears you, the arrow sends it.

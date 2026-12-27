@@ -136,7 +136,7 @@ How Vouch runs in the pilot, on any phone, with no WhatsApp and no sign-up. **No
 **Everything happens in one chat with Vouch**, like texting a personal assistant (reference: instinct.com). The recs page is the only other screen.
 
 **Sender**
-1. Opens `<PUBLIC_BASE_URL>/app`. Vouch asks "Where do you send everyone?" They type or say "V&O on Newbury for Alexandra, ask for Bona".
+1. Opens `<PUBLIC_BASE_URL>/app`. One line says what Vouch is: "Send a friend somewhere you love. I’ll tell you when they love it." They type or say "V&O on Newbury for Alexandra, ask for Bona".
 2. Vouch answers with the card, and **Send to Alexandra** on it. The first time only, there's a line for their name.
 3. The button opens the phone's share sheet, so the rec arrives as a normal text from them, with a link (`/r/<id>`) and a preview ("Riya vouched for V&O Salon").
 4. The card becomes "Sent to Alexandra Zaoui", with **Edit** on it until the friend has been. Big news gets its own message: "Alexandra went to V&O Salon and loved it." The Home Screen hint waits until the second rec.
@@ -180,7 +180,7 @@ How Vouch runs in the pilot, on any phone, with no WhatsApp and no sign-up. **No
 - In the chat, a rec without a photo simply has none. Recs made before the Google key was set are looked up once, and only a sure match is used.
 
 App copy:
-- First screen, and an empty chat: "Where do you send everyone?" Text box: "A place, and who it’s for", then "Message" once they've sent two. Quiet link, only with email on: "Been here before"
+- First screen, and an empty chat: the check mark and "Send a friend somewhere you love. I’ll tell you when they love it.", centered and alone. It leaves with the first message. Text box: "A place, and who it’s for", then "Message" once they've sent two. Quiet link, only with email on: "Been here before"
 - On a card to send: "Who’s it from?", **Send to Alexandra**, "By continuing, you accept the privacy policy." (`/privacy`, a draft for a lawyer to read before the pilot), "Edit"
 - For a sent rec: "Sent to Alexandra Zaoui", then "Alexandra opened your rec" / "Alexandra wants to try it" / "Alexandra says this week" (or "this month") / "Alexandra saved it for later"
 - News: "Has Alexandra been to V&O Salon?" **Ask Alexandra** / "Alexandra went to V&O Salon." / "Good call. Alexandra went to V&O Salon and loved it.", both with "Verified recs. Friends who went because of you" and the count
