@@ -1637,3 +1637,14 @@ def test_places_without_a_kind_are_sorted_once_more(env):
     env.db.x("UPDATE saved_places SET kind=''")
     env.db.init()
     assert kind() == ""
+
+
+def test_a_city_without_lists_can_be_deleted_too(env, monkeypatch):
+    path, paste, mine = _lists(env, monkeypatch, {"NYC": ["heading | New York |"], "Boston": ["heading | Boston |"], **{n: [f"place | {n} | | |"] for n in ("Lucali", "Via", "Tatte")}})
+    paste("NYC\nLucali\nVia\nBoston\nTatte")
+    env.client.post(path + "/lists/share", data={"city": "New York", "yes": "1"})
+    assert 'data-delete="" data-in-city="New York"' in env.client.get(path + "/lists").text
+    gone = env.client.post(path + "/lists/delete", data={"city": "New York"}).json()
+    assert list(mine()) == ["Tatte"] and not env.db.q("SELECT * FROM shared_lists")
+    env.client.post(path + "/lists/restore", data={"city": "New York", **gone})
+    assert len(mine()) == 3 and mine()["Lucali"]["lists"] == [] and len(env.db.q("SELECT * FROM shared_lists")) == 1
