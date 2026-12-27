@@ -9,6 +9,7 @@ import logging
 import os
 import re
 import unicodedata
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import quote_plus
 
 import httpx
@@ -19,9 +20,9 @@ ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "")
 CLAUDE_MODEL = os.environ.get("CLAUDE_MODEL", "claude-sonnet-5-5")
 GOOGLE_MAPS_API_KEY = os.environ.get("GOOGLE_MAPS_API_KEY", "")
 OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "")
-# Tried in order. whisper-1 heard place names better in our tests, but OpenAI turns it off on February 26, 2027.
-TRANSCRIBE_MODELS = ("whisper-1", "gpt-transcribe")
-VOICE_HINT = "Someone recommending a place, such as a restaurant, cafe, bar, shop or hair salon, to a friend."
+# Both listen to every voice note: they make different mistakes. OpenAI turns whisper-1 off on February 26, 2027; Vouch carries on with the other.
+TRANSCRIBE_MODELS = ("gpt-transcribe", "whisper-1")
+VOICE_LANGUAGE = os.environ.get("VOICE_LANGUAGE", "en")  # without it, a short or noisy note can come back in another language
 # Email (resend.com), optional. Until both are set, Vouch never asks anyone for an email address.
 RESEND_API_KEY = os.environ.get("RESEND_API_KEY", "")
 EMAIL_FROM = os.environ.get("EMAIL_FROM", "")  # e.g. Vouch <hello@yourdomain.com>, on a domain verified in Resend
@@ -97,16 +98,34 @@ ASK_SYSTEM = """
 If they're asking you for a place ("Dinner in Nolita on Friday?", "Who does good hair in Boston?"), use find_rec, with where in location_hint (only the neighborhood or city, spelled out: New York, not NYC) and the kind of place in category. Never name a place yourself."""
 
 
-def interpret(text, image_b64=None, image_type=None, known_contacts=(), can_ask=False):
+# Voice notes: names are what speech-to-text gets wrong most, so Claude gets both readings and what it knows of this person.
+VOICE_SYSTEM = """
+This is a voice note, read by two speech-to-text programs. Either can mishear, above all names: a name can come out as ordinary words, join up with the word next to it ("Vouchkanish" is "Vouch Ganesh", "Thissimone" is "to Simone"), or come out in another language. Notes usually start with "Vouch" and go "Vouch <place> in <where> to <person>". Work out what they most likely said from how both readings sound together. If something they've used before sounds like it, take that one. Ignore stray words from the background.
+Put what they said in this note in "said", as one clean sentence or two in their words, with the names put right.
+Set "unsure" to true only if the place or the person is really a guess: the readings disagree and nothing settles it, or it isn't a likely name. A mishearing you can put right with confidence is not unsure: they see a card they can edit before anything is sent. Never make up a place that neither reading sounds like: ask instead."""
+
+
+def interpret(text, image_b64=None, image_type=None, known_contacts=(), can_ask=False, earlier="", readings=(), known_places=()):
+    """What they want. earlier: what they said before, when this may be the answer to a question from Vouch.
+    readings: for a voice note, each way it was heard."""
     import anthropic
 
     client = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY)
     content = []
     if image_b64:
         content.append({"type": "image", "source": {"type": "base64", "media_type": image_type, "data": image_b64}})
+    if readings:
+        text = "\n".join(f"Reading {n}: {t}" for n, t in enumerate(readings, 1))
+    if earlier:
+        text = f"{earlier}\nTheir new message, which may answer that, or start over with another place:\n{text}"
     content.append({"type": "text", "text": text or "(no text)"})
     system = INTERPRET_SYSTEM + ("\nPeople this user has sent recs to before: " + ", ".join(known_contacts) if known_contacts else "")
+    if known_places:
+        system += "\nPlaces they've sent or been sent before: " + "; ".join(known_places)
     schema = dict(INTERPRET_TOOL["input_schema"])
+    if readings:
+        system += VOICE_SYSTEM
+        schema["properties"] = {**schema["properties"], "said": {"type": "string"}, "unsure": {"type": "boolean"}}
     if can_ask:
         system += ASK_SYSTEM
         schema["properties"] = {**schema["properties"], "intent": {"type": "string", "enum": ["send_rec", "my_recs", "find_rec", "chat"]},
@@ -126,11 +145,21 @@ def interpret(text, image_b64=None, image_type=None, known_contacts=(), can_ask=
 
 # ---------------------------------------------------------------- Google Places: the real place
 
+def _plain(t):
+    return unicodedata.normalize("NFKD", t.lower().replace("’", "").replace("'", "")).encode("ascii", "ignore").decode()
+
+
 def same_place(asked, found):
     """Is it the place they named? Every telling word of the name has to be there ("the" and "hotel" don't tell)."""
-    words = lambda t: set(re.findall(r"\w+", unicodedata.normalize("NFKD", t.lower()).encode("ascii", "ignore").decode()))
-    asked = words(asked) - {"the", "and", "hotel", "restaurant", "cafe", "bar", "salon"}
-    return bool(asked) and asked <= words(found)
+    asked_words = set(re.findall(r"\w+", _plain(asked))) - {"the", "and", "hotel", "restaurant", "cafe", "bar", "salon"}
+    joined = lambda t: re.sub(r"\W", "", _plain(t))
+    return bool(asked_words) and (asked_words <= set(re.findall(r"\w+", _plain(found))) or joined(asked) in joined(found))
+
+
+def right_area(hint, place):
+    """Is it where they said? One word in common is enough, since people and Google name places differently."""
+    words = set(re.findall(r"\w+", _plain(hint))) - {"the", "in", "on", "near", "street", "st", "road", "rd", "avenue", "ave"}
+    return not words or bool(words & set(re.findall(r"\w+", _plain(" ".join(place[k] for k in ("name", "address", "area", "city"))))))
 
 
 def find_place(business, location_hint="", sure=False):
@@ -282,21 +311,41 @@ def download_media(url):
     return r.content
 
 
-def transcribe(audio, content_type, names=()):
-    """Voice note -> text. Uses OpenAI's speech-to-text; returns None if no key is set."""
+def transcribe(audio, content_type):
+    """Voice note -> text. Returns None if no key is set."""
+    heard = hear(audio, content_type)
+    return heard and heard[0]
+
+
+def hear(audio, content_type, names=(), places=()):
+    """Voice note -> each way it was heard, best model first. names and places: ones this person has used before.
+    None if no key is set. Raises only if every model failed."""
     if not OPENAI_API_KEY:
         return None
     ext = "ogg" if "ogg" in content_type else content_type.split("/")[-1]
-    hint = VOICE_HINT + (" Friends: " + ", ".join(names) + "." if names else "")
-    for model in TRANSCRIBE_MODELS:
-        r = httpx.post("https://api.openai.com/v1/audio/transcriptions",
-                       headers={"Authorization": f"Bearer {OPENAI_API_KEY}"},
-                       files={"file": (f"note.{ext}", audio, content_type)}, data={"model": model, "prompt": hint}, timeout=120)
-        if r.status_code not in (400, 403, 404):  # those can mean the model is gone: try the next one
-            break
-        log.warning("%s could not transcribe: %s", model, r.text[:200])
-    r.raise_for_status()
-    return r.json().get("text", "").strip()
+    clean = lambda items: [re.sub(r"[<>\s]+", " ", i).strip() for i in items if i.strip()][:20]
+    names, places = clean(names), clean(places)
+
+    def ask(model):
+        if model == "whisper-1":  # this one reads the prompt as what was said just before, so it gets examples
+            examples = [f"Vouch {p} to {n}." for p, n in zip((places or ["V&O Salon"])[:6], (names or ["Alexandra"]) * 6)]
+            data = {"language": VOICE_LANGUAGE, "prompt": f"{', '.join(names)}. " + " ".join(examples)}
+        else:
+            data = {"languages[]": VOICE_LANGUAGE, "keywords[]": ["Vouch", *names, *places],
+                    "prompt": "A short voice note that starts with the word Vouch: someone recommends a place, such as a restaurant, shop or salon, to a friend by name."}
+        try:
+            r = httpx.post("https://api.openai.com/v1/audio/transcriptions", headers={"Authorization": f"Bearer {OPENAI_API_KEY}"},
+                           files={"file": (f"note.{ext}", audio, content_type)}, data={"model": model, **data}, timeout=60)
+            r.raise_for_status()
+            return r.json().get("text", "").strip()
+        except Exception as problem:
+            log.warning("%s could not transcribe: %s", model, getattr(getattr(problem, "response", None), "text", problem))
+            return None
+    with ThreadPoolExecutor() as pool:
+        heard = list(pool.map(ask, TRANSCRIBE_MODELS))
+    if all(h is None for h in heard):
+        raise RuntimeError("no speech-to-text model answered")
+    return list(dict.fromkeys(h for h in heard if h))
 
 
 def email_on():

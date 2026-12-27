@@ -108,7 +108,7 @@ def q1(sql, args=()):
 
 def x(sql, args=()):
     with closing(conn()) as c, c:
-        c.execute(sql, args)
+        return c.execute(sql, args).lastrowid
 
 
 # ---------------------------------------------------------------- users
@@ -225,4 +225,4 @@ def log_event(rec_id, kind, ua=""):
 
 
 def log_message(phone, direction, text):
-    x("INSERT INTO messages (phone, direction, text, created_at) VALUES (?,?,?,?)", (phone, direction, text, iso()))
+    return x("INSERT INTO messages (phone, direction, text, created_at) VALUES (?,?,?,?)", (phone, direction, text, iso()))
