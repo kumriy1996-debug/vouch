@@ -38,6 +38,7 @@ NOT_UNDERSTOOD = "Give me a place and a person. I’ll take it from there."
 NO_VOICE = "I can’t hear voice notes yet. Type it for now."
 TROUBLE = "That one got away from me. Send it again?"
 AGREE = 'By continuing, you accept the <a href="/privacy">privacy policy</a>.'
+LISTENING = "•••"  # in your bubble, until your words are there
 NOT_HEARD = "I didn’t hear anything. Try again, a little closer."
 SAY_AGAIN = "Tell me again, or type it."
 NONE_YET = "None of your friends have sent you one yet."
@@ -132,9 +133,11 @@ def handle(u, text, readings=(), message=None):
         intent = services.interpret(text, can_ask=True, earlier=earlier, **more)
     except Exception:
         log.exception("app: could not read %r", text)
+        if readings:
+            show_words(message, text)
         return db.log_message(phone, "out", TROUBLE)
-    if readings and intent.get("said"):  # show what they said, with the names put right
-        db.x("UPDATE messages SET text=? WHERE id=?", ("“" + intent["said"].strip(" “”\"") + "”", message))
+    if readings:  # what they said, with the names put right
+        show_words(message, intent.get("said") or text)
     if intent.get("intent") == "find_rec":
         found = find_recs(phone, intent.get("location_hint", ""), intent.get("category", ""))
         return db.log_message(phone, "found", " ".join(found)) if found else db.log_message(phone, "out", NONE_YET)
@@ -152,6 +155,10 @@ def handle(u, text, readings=(), message=None):
         spot = place["city"] or place["area"]
         return db.log_message(phone, "out", f"Did you mean {place['name']}{f' in {spot}' if spot else ''}, for {to}?")
     add_rec(phone, place, to, intent.get("note", ""))
+
+
+def show_words(message, words):
+    db.x("UPDATE messages SET text=? WHERE id=?", ("“" + words.strip(" “”\"") + "”", message))
 
 
 def add_rec(phone, place, to, note):
@@ -210,17 +217,19 @@ def fill_in_old_places():
 
 def handle_voice(u, audio, content_type):
     phone = u["phone"]
-    message = db.log_message(phone, "in", "Voice note")
+    message = db.log_message(phone, "in", LISTENING)
+    def failed(reply):  # there are no words to show, so only Vouch's answer stays
+        db.x("DELETE FROM messages WHERE id=?", (message,))
+        db.log_message(phone, "out", reply)
     try:
         heard = services.hear(audio, content_type.split(";")[0] or "audio/mp4", friends_of(phone), places_of(phone))
     except Exception:  # e.g. the OpenAI account ran out of credit
         log.exception("app: could not transcribe a voice note")
-        return db.log_message(phone, "out", TROUBLE)
+        return failed(TROUBLE)
     if heard is None:
-        return db.log_message(phone, "out", NO_VOICE)
+        return failed(NO_VOICE)
     if not heard:
-        return db.log_message(phone, "out", NOT_HEARD)
-    db.x("UPDATE messages SET text=? WHERE id=?", ("“" + heard[0] + "”", message))
+        return failed(NOT_HEARD)
     handle(u, heard[0], readings=heard, message=message)
 
 
@@ -355,7 +364,7 @@ p{margin:0}
 .me,.vo{max-width:80%;padding:10px 14px;white-space:pre-wrap;overflow-wrap:anywhere}
 .me{align-self:flex-end;background:#111;color:#FFF;border-radius:18px 18px 4px 18px}
 .vo{align-self:flex-start;background:#FFF;border:1px solid #E5E5EA;border-radius:18px 18px 18px 4px}
-.typing{color:#737378;letter-spacing:2px}
+.typing{color:#737378;letter-spacing:2px}.me.typing{color:#FFF}
 .card,.sent,.good{align-self:flex-start;width:78%;max-width:320px;background:#FFF;border:1px solid #E5E5EA;border-radius:20px 20px 20px 4px;overflow:hidden}
 .card img{display:block;width:100%;height:210px;object-fit:cover}
 .card .in{padding:14px 16px 16px}
@@ -635,7 +644,7 @@ if(mic){
    mr.onstop=function(){st.getTracks().forEach(function(t){t.stop()});if(note===n)finish(false);
     if(!n.keep)return;var type=(mr.mimeType||'audio/mp4').split(';')[0],blob=new Blob(chunks,{type:type});
     if(n.secs<1||blob.size<1000){say('That was quick. Tap the mic, talk, then tap the arrow.');return;}
-    bubble('me','Voice note '+clock(n.secs));var fd=new FormData();fd.append('audio',blob,'note');post(fd);};
+    var fd=new FormData();fd.append('audio',blob,'note');post(fd,bubble('me typing','•••'));};
    mr.start();n.start=Date.now();note=n;form.hidden=true;$('rec').hidden=false;$('hint').hidden=true;draw();
   }).catch(function(){mic.disabled=false;say('I can’t hear you yet. Allow the microphone for this page, or type it.');});};
 }
@@ -664,7 +673,7 @@ function typing(){{return [].some.call(log.querySelectorAll('input'),function(i)
 function refresh(now){{if(busy||(now!==true&&typing()))return;fetch('/app/u/'+T+'/log').then(function(r){{return r.text()}}).then(function(h){{
  if(h!==log.dataset.h){{var b=log.scrollHeight-log.scrollTop-log.clientHeight<80;log.innerHTML=h;log.dataset.h=h;times();if(b)down();}}}});}}
 function bubble(cls,text){{var d=document.createElement('div');d.className=cls;d.textContent=text;log.appendChild(d);down();return d;}}
-function post(body){{busy=true;var dots=bubble('vo typing','•••');
+function post(body,dots){{busy=true;dots=dots||bubble('vo typing','•••');
  return fetch('/app/u/'+T+'/say',{{method:'POST',body:body}}).finally(function(){{busy=false;dots.remove();refresh(true);}});}}
 document.getElementById('f').onsubmit=function(ev){{ev.preventDefault();var i=document.getElementById('t'),v=i.value.trim();if(!v)return;
  i.value='';i.dispatchEvent(new Event('input'));bubble('me',v);var fd=new FormData();fd.append('text',v);post(fd);}};

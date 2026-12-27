@@ -795,6 +795,7 @@ def test_vouch_asks_when_the_place_does_not_fit(env, monkeypatch):
 
 def test_a_silent_note_and_a_guess_vouch_is_unsure_of(env, monkeypatch):
     path, _ = _voice(env, monkeypatch, [], {})
-    assert "I didn’t hear anything" in env.client.get(path + "/log").text
+    log = env.client.get(path + "/log").text
+    assert "I didn’t hear anything" in log and "•••" not in log and "Voice note" not in log
     path, _ = _voice(env, monkeypatch, ["x"], {"business_name": "Ganesh Emporium", "recipient_name": "Simon", "location_hint": "Udaipur", "unsure": True}, GANESH)
     assert "Did you mean Ganesh Emporium in Udaipur, for Simon?" in env.client.get(path + "/log").text

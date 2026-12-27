@@ -151,10 +151,10 @@ How Vouch runs in the pilot, on any phone, with no WhatsApp and no sign-up. **No
 **Ask Vouch.** "Dinner in Nolita on Friday?" Vouch answers with up to three cards that fit the place and the kind: what friends sent you first, then your own recs. Only ever places people vouched for, never its own pick. Nothing fits: "None of your friends have sent you one yet." In the app only, not on WhatsApp or Telegram.
 
 **Voice notes.** Tap the microphone, talk, tap the arrow. While you talk, the text box turns into: an X to drop the note, a wave that moves with your voice, the time, and the arrow to send. Two minutes at most.
-- Two speech-to-text models listen to every note, and Claude works out what was said from both, helped by the names and places this person has used before. The chat shows the cleaned-up words, not the raw transcript.
+- Two speech-to-text models listen to every note, and Claude works out what was said from both, helped by the names and places this person has used before. Your message shows "•••" for a moment, then the words you said with the names put right, never "Voice note" or a time.
 - Vouch expects English (`VOICE_LANGUAGE`, default `en`).
 
-**When Vouch isn't sure, it asks.** "Did you mean Ganesh Emporium in Udaipur, for Simone?" [Yes] [No]. It asks when Google's place has another name or is somewhere else than they said, and, for voice notes, whenever the place or person is a guess. After No: "Tell me again, or type it."
+**When Vouch isn't sure, it asks.** "Did you mean Ganesh Emporium in Udaipur, for Simone?" [Yes] [No]. It asks when Google's place has another name or is somewhere else than they said, and, for voice notes, when the place or person is a real guess. When Vouch is sure, the card comes straight away, with Edit on it. After No: "Tell me again, or type it."
 
 **Recs page.** Two tabs with counts, **Vouched** and **Received**, then the city, the friends' faces and the kinds of place. The icon opens the filters: City, Neighborhood, Type, and Sent to (or From). **Share this list** shares what's showing.
 
