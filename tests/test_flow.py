@@ -716,7 +716,7 @@ def test_the_chat_keeps_the_original_cards(env):
     log = c.get(path + "/log").text
     assert "Alexandra opened your rec</b>" in log and re.search("Good call.*Verified recs.*<b>1</b>", log)
     recs = c.get(path + "/recs").text
-    assert "Vouched · 1" in recs and "<b>1</b> verified" in recs and 'class="person"' in recs
+    assert "Vouched · 1" in recs and "<b>1</b> verified" in recs and 'class="person"' not in recs  # one friend: nothing to choose
 
 
 def test_old_recs_get_their_place_once_and_only_when_sure(env, monkeypatch):
@@ -800,3 +800,14 @@ def test_a_silent_note_and_a_guess_vouch_is_unsure_of(env, monkeypatch):
     assert "I didn’t hear anything" in log and "•••" not in log and "Voice note" not in log
     path, _ = _voice(env, monkeypatch, ["x"], {"business_name": "Ganesh Emporium", "recipient_name": "Simon", "location_hint": "Udaipur", "unsure": True}, GANESH)
     assert "Did you mean Ganesh Emporium in Udaipur, for Simon?" in env.client.get(path + "/log").text
+
+
+def test_every_page_follows_the_phones_light_or_dark_setting(env):
+    import re
+    from app import pages, webapp
+    for css in (pages.CSS, webapp.CSS):
+        assert "prefers-color-scheme:dark" in css
+        rest = css.replace(pages.THEME, "")
+        assert not re.findall(r"(?<!%23)#[0-9A-Fa-f]{3,6}\b", rest)  # a color written straight into a rule would not change
+        assert set(re.findall(r"var\((--[\w-]+)\)", rest)) <= set(re.findall(r"(--[\w-]+):", pages.THEME))
+    assert 'media="(prefers-color-scheme:dark)"' in env.client.get("/app").text
