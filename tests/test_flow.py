@@ -743,6 +743,7 @@ def test_a_sure_match_needs_the_same_name():
     from app.services import same_place
     assert same_place("Oberoi Hotel", "The Oberoi, New Delhi") and same_place("Abraco", "Abraço")
     assert same_place("TimeOut Market", "Time Out Market Boston") and same_place("Barrys", "Barry's")
+    assert same_place("Karim's", "Karim Hotel")
     assert not same_place("Kanish Emporium", "Bookish Emporium of Arkansas")
     assert not same_place("Avos Kitchen", "Avo Cafe") and not same_place("The Hotel", "Taj Hotel")
 
