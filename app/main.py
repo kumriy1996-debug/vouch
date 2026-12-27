@@ -298,7 +298,7 @@ def admin(key: str = ""):
                 f"WHERE {db.SENT} ORDER BY recs.created_at DESC")
     n = len(rows)
     opened = sum(1 for r in rows if r["opened_at"])
-    going = sum(1 for r in rows if r["plan"])
+    going = sum(1 for r in rows if r["plan"] == webapp.SAVE)
     went = sum(1 for r in rows if r["answer"] in db.WENT)
     trs = "".join(
         f"<tr><td>{pages.e(r['created_at'][:16].replace('T', ' '))}</td><td>{pages.e(r['sender_name'])}</td><td>{pages.e(r['recipient_name'])}</td>"

@@ -544,6 +544,17 @@ def test_vouch_times_the_question_by_the_kind_of_place(env):
     assert ASK not in c.get(path + "/log").text  # twice at most
 
 
+def test_old_answers_about_when_are_not_news(env):
+    c, path, rec_id = app_user_with_rec(env)
+    c.get(f"/r/{rec_id}", headers={"user-agent": "iPhone Safari"})
+    for old in ("yes", "week", "month"):
+        env.db.x("UPDATE recs SET plan=?, plan_at=?", (old, env.db.iso()))
+        log = c.get(path + "/log").text
+        assert "Alexandra opened your rec" in log and "says this" not in log and "wants to try" not in log
+    env.db.x("UPDATE recs SET plan='someday'")
+    assert "Alexandra saved it" in c.get(path + "/log").text
+
+
 def test_the_chat_keeps_what_was_said_and_sent(env):
     c, path, rec_id = app_user_with_rec(env, shared=False)
     log = c.get(path + "/log").text

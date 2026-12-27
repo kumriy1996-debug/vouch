@@ -26,7 +26,6 @@ e = pages.e
 first = pages.first
 APP_PREFIX = "app:"
 DAY = timedelta(hours=float(os.environ.get("APP_DAY_HOURS", "24")))  # make it tiny to test the timing below
-WAIT = {"week": 7, "month": 30}  # days until we ask, by what the friend said
 SOON = ("Restaurants", "Coffee", "Bars")  # if they didn't say: a week for these, a month for anything else
 MAX_NUDGES = 2
 log = logging.getLogger("vouch")
@@ -430,7 +429,7 @@ def ask_at(r):
     """When it makes sense to ask, or None. Guessed from the kind of place."""
     if not r["opened_at"] or r["answer"] in db.WENT:
         return None
-    days = WAIT.get(r["plan"]) or (7 if pages.bucket(r["category"], r["business"]) in SOON else 30)
+    days = 7 if pages.bucket(r["category"], r["business"]) in SOON else 30
     nudges = db.q("SELECT created_at FROM events WHERE rec_id=? AND kind='nudged' ORDER BY id", (r["id"],))
     if len(nudges) >= MAX_NUDGES:
         return None
@@ -698,8 +697,9 @@ def status(r):
     """The latest from your friend about a sent rec: (when, a small line in the middle of the chat), or None."""
     if not r["opened_at"]:
         return None
-    news = {"yes": "wants to try it", "week": "says this week", "month": "says this month", SAVE: "saved it"}.get(r["plan"], "opened your rec")
-    return r["plan_at"] or r["opened_at"], f'<div class="pill"><b>{e(first(friend_name(r)))} {news}</b> · {e(r["business"])}</div>'
+    saved = r["plan"] == SAVE  # "this week" and "this month" are from when friends were still asked: not news
+    return (r["plan_at"] or r["opened_at"]) if saved else r["opened_at"], \
+        f'<div class="pill"><b>{e(first(friend_name(r)))} {"saved it" if saved else "opened your rec"}</b> · {e(r["business"])}</div>'
 
 
 def went_card(r, verified):
