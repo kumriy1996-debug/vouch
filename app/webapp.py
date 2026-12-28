@@ -20,7 +20,7 @@ import re
 import secrets
 from datetime import datetime, timedelta
 
-from . import db, pages, services
+from . import db, pages, posts, services
 
 e = pages.e
 first = pages.first
@@ -115,6 +115,9 @@ def handle(u, text, readings=(), message=None):
         return
     if message is None:
         message = db.log_message(phone, "in", text)
+    if not readings and posts.link_in(text):  # a TikTok or a Reel, dropped in the chat
+        from . import lists
+        return db.log_message(phone, "out", lists.share_in(u, text))
     asked = open_question(phone)
     db.clear_pending(phone)
     earlier = ""
@@ -636,10 +639,10 @@ def gone_page():
 
 
 def privacy_page():
-    parts = (("What I keep", "Your first name and email, if you give them. What you tell me, the lists you bring, the recs you send, receive and save, when a rec link is opened and on what kind of phone or browser, and how it was. Photos and files you add are read once, and I don’t keep them."),
+    parts = (("What I keep", "Your first name and email, if you give them. What you tell me, the lists you bring, the recs you send, receive and save, when a rec link is opened and on what kind of phone or browser, and how it was. Photos and files you add are read once, and I don’t keep them. When you share a TikTok or an Instagram post, I read its caption and the words on it, and keep its link."),
              ("What it’s for", "Delivering recs, asking if you made it, finding you a place when you ask, and learning what kind of places you like. Your email is so Vouch can reach you: reminders, and getting you back in. Nothing else."),
              ("Who sees it", "A friend sees the rec you send them. When a friend sends you one, they see that you opened or saved it, your first name, and whether you went. Never your email. They see “Loved it”, but never “It was fine”. Friends see a place in My Lists only if you turn that on, and never your notes. If you share your recs as a list, anyone with its link sees the places on it. Riya and Alexandra, who run Vouch, can see everything during the pilot."),
-             ("Who helps", "Anthropic reads your messages, and the lists, photos and files you bring. Google finds the place. OpenAI turns voice notes into text. Resend delivers email. Railway stores the data. City names come from GeoNames."),
+             ("Who helps", "Anthropic reads your messages, and the lists, photos and files you bring, and the captions of posts you share. Google finds the place. OpenAI turns voice notes into text. Resend delivers email. Railway stores the data. City names come from GeoNames."),
              ("Leaving", "Ask Riya or Alexandra and they’ll delete what I have about you."))
     body = '<main class="start"><h1>How I use your recs</h1>' + "".join(f"<section><h2>{h}</h2><p>{t}</p></section>" for h, t in parts) + "</main>"
     return shell("How Vouch uses your recs", body)
