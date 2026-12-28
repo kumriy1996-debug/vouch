@@ -60,6 +60,7 @@ CREATE TABLE IF NOT EXISTS saved_places (  -- My Lists: places people bring from
     town TEXT,                       -- where it really is, when it's a day trip on a list that's all one city (Reims, on a Paris list)
     cid TEXT,                        -- Google's number for that exact place, from a Google Maps list, so its link opens the right branch
     street TEXT,                     -- only when a list has several branches of it, to tell them apart
+    post TEXT,                       -- the TikTok or Instagram post it came from
     created_at TEXT, removed_at TEXT
 );
 CREATE TABLE IF NOT EXISTS shared_lists (  -- what friends may see in My Lists. Nothing here: only the owner sees it.
@@ -98,7 +99,7 @@ def conn():
 def init():
     with closing(conn()) as c, c:
         c.executescript(SCHEMA)
-        for table, cols in (("users", ("share_token", "agreed_at", "email")), ("recs", ("plan", "plan_at")), ("saved_places", ("been_at", "source", "kind", "town", "cid", "street"))):
+        for table, cols in (("users", ("share_token", "agreed_at", "email")), ("recs", ("plan", "plan_at")), ("saved_places", ("been_at", "source", "kind", "town", "cid", "street", "post"))):
             have = {r["name"] for r in c.execute(f"PRAGMA table_info({table})")}
             for col in cols:  # databases made before these columns existed
                 if col not in have:

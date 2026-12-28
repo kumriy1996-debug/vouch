@@ -25,7 +25,7 @@ def env(monkeypatch):
     monkeypatch.setenv("ADMIN_KEY", "secret")
     monkeypatch.setenv("CHECKIN_POLL_SECONDS", "0")
     monkeypatch.setenv("CHECKIN_DELAY_HOURS", "72")
-    for m in ["app", "app.db", "app.services", "app.bot", "app.pages", "app.tryout", "app.webapp", "app.lists", "app.main"]:
+    for m in ["app", "app.db", "app.services", "app.bot", "app.pages", "app.tryout", "app.webapp", "app.posts", "app.lists", "app.main"]:
         sys.modules.pop(m, None)
     from app import bot, db, main, services
     db.init()
@@ -1761,3 +1761,114 @@ def test_a_friends_places_go_straight_on_their_own_list(env, monkeypatch):
     assert r["n"] == 1 and (p["lists"], p["source"], p["note"]) == (["My Paris"], "Sofia", "")
     env.client.post(path + "/lists/restore", data={"city": "Paris", "was": json.dumps(r["was"]), "batch": r["batch"]})
     assert not mine()
+
+
+# ---------------------------------------------------------------- a TikTok or a Reel, shared to Vouch
+
+REEL, TIKTOK = "https://www.instagram.com/reel/AbC123/?igsh=xyz", "https://vm.tiktok.com/ZMabc/"
+
+
+def _post(env, monkeypatch, caption, *named):
+    """The app, where a shared post has this caption and Claude finds these places in it: (name, where, city, kind)."""
+    from app import services
+    path, paste, mine = _lists(env, monkeypatch)
+    monkeypatch.setattr(services, "read_post", lambda url: caption and {"url": url.split("?")[0], "caption": caption})
+    monkeypatch.setattr(services, "places_in", lambda c: [dict(zip(("name", "where", "city", "kind"), n)) for n in named])
+    return path, lambda text: env.client.post(path + "/share", data={"text": text}), mine
+
+
+def _google_finds(monkeypatch, *found):
+    """Google's answer to every search: (name, address, city, cid)."""
+    from app import services
+    monkeypatch.setattr(services, "find_places", lambda name, hint="", near=(): [
+        {"name": n, "address": a, "area": "", "city": c, "maps_url": f"https://maps.google.com/?cid={cid}&g=1", "place_id": cid} for n, a, c, cid in found if services.same_place(name, n)])
+
+
+def test_a_shared_reel_becomes_a_place(env, monkeypatch):
+    path, share, mine = _post(env, monkeypatch, "best pizza ever 🍕 Lucali in Brooklyn #nyc", ("Lucali", "Brooklyn", "New York", "Restaurants"))
+    _google_finds(monkeypatch, ("Lucali", "575 Henry St, Brooklyn, NY", "Brooklyn", "42"))
+    r = share(REEL)
+    assert r.text == "Added Lucali, New York." and r.headers["content-type"].startswith("text/plain")  # the Shortcut shows this as it is
+    p = mine()["Lucali"]
+    assert (p["city"], p["kind"], p["cid"], p["post"], p["lists"], p["note"]) == ("New York", "Restaurants", "42", "https://www.instagram.com/reel/AbC123/", [], "")
+    assert "instagram.com/reel/AbC123" in env.client.get(path + "/lists?city=New York").text
+    assert share(REEL).text == "Already in My Lists." and len(mine()) == 1
+    assert not env.db.q("SELECT * FROM recs")  # saved is not vouched
+
+
+def test_a_shared_post_says_which_friend_vouched_for_the_place(env, monkeypatch):
+    path, share, mine = _post(env, monkeypatch, "Lucali, New York", ("Lucali", "New York", "New York", "Restaurants"))
+    _google_finds(monkeypatch, ("Lucali", "575 Henry St, New York, NY", "New York", "42"))
+    me = env.db.q1("SELECT phone FROM users WHERE token=?", (path.split("/")[-1],))["phone"]
+    env.db.touch_user("app:simone", "Simone Roy")
+    env.db.new_rec(sender="app:simone", recipient=me, recipient_name="Riya", business="Lucali", city="New York", address="575 Henry St, New York, NY")
+    assert share(TIKTOK).text == "Added Lucali, New York. Simone vouched for it."
+
+
+def test_a_post_vouch_is_not_sure_about_is_never_guessed(env, monkeypatch):
+    from app import lists
+    path, share, mine = _post(env, monkeypatch, "you need to go to Potenza", ("Potenza", "", "", "Restaurants"), ("Carbone", "", "", "Restaurants"))
+    _google_finds(monkeypatch, ("Potenza", "Via Roma, Rome", "Rome", "1"), ("Potenza", "High St, London", "London", "2"))
+    assert share(TIKTOK).text == "Added Potenza. " + lists.WHICH_CITY
+    assert list(mine()) == ["Potenza"] and (mine()["Potenza"]["city"], mine()["Potenza"]["cid"]) == ("", "")  # Carbone isn't in the caption
+    assert "Which city?" in env.client.get(path + "/lists").text
+
+
+def test_a_post_with_several_places_or_none(env, monkeypatch):
+    from app import lists, services
+    path, share, mine = _post(env, monkeypatch, "Paris: Septime, then Clamato", ("Septime", "Paris", "Paris", "Restaurants"), ("Clamato", "Paris", "Paris", "Restaurants"))
+    _google_finds(monkeypatch)
+    assert share(TIKTOK).text == "Added 2 places."
+    monkeypatch.setattr(services, "places_in", lambda c: [])
+    assert share(REEL).text == lists.NO_NAMES
+    monkeypatch.setattr(services, "read_post", lambda url: None)
+    assert share(REEL).text == "Instagram won’t show me that one. Send me a screenshot in My Lists."
+    assert len(mine()) == 2
+    assert env.client.post("/app/u/nobody/share", data={"text": REEL}).status_code == 404
+
+
+def test_a_post_works_from_the_chat_and_from_my_lists_too(env, monkeypatch):
+    path, share, mine = _post(env, monkeypatch, "Septime, Paris", ("Septime", "Paris", "Paris", "Restaurants"))
+    _google_finds(monkeypatch)
+    env.client.post(path + "/say", data={"text": "Look at this! " + TIKTOK})
+    assert "Added Septime, Paris." in env.client.get(path + "/log").text and list(mine()) == ["Septime"]
+    r = env.client.post(path + "/lists/paste", data={"text": REEL}).json()
+    assert r["city"] == "Paris" and r["done"] == "Already in My Lists"
+
+
+def test_a_list_with_a_post_link_in_it_is_still_a_list(env, monkeypatch):
+    path, paste, mine = _lists(env, monkeypatch, {**SAID, "tiktok": ["skip"]})
+    paste(PASTED + "\n" + TIKTOK)
+    assert len(mine()) == 7
+
+
+def test_reading_a_post_stays_with_tiktok_and_instagram(env, monkeypatch):
+    import httpx
+    from app import services
+    asked = []
+
+    def answer(request):
+        asked.append(str(request.url))
+        to = {"/ZMabc/": "https://www.tiktok.com/@a/video/123?_r=1&u=me", "/ZMevil/": "https://evil.example/", "/share/reel/x/": "https://www.instagram.com/accounts/login/"}.get(request.url.path)
+        if to:
+            return httpx.Response(302, headers={"location": to})
+        if "tiktok" in request.url.host:
+            post = {"desc": "best pizza", "poi": {"name": "Lucali", "address": "575 Henry St", "city": "New York"}}
+            return httpx.Response(200, text='<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">' + json.dumps(
+                {"__DEFAULT_SCOPE__": {"webapp.video-detail": {"itemInfo": {"itemStruct": post}}}}) + "</script>" if "/video/" in request.url.path else "a page")
+        return httpx.Response(200, text='<meta property="og:title" content="Ana on Instagram: &quot;Tatte&#x27;s, Boston&quot;" />')
+    real = httpx.Client
+    monkeypatch.setattr(services.httpx, "Client", lambda **k: real(transport=httpx.MockTransport(answer), **k))
+    assert services.read_post(TIKTOK) == {"url": "https://www.tiktok.com/@a/video/123", "caption": "best pizza\nTagged place: Lucali, 575 Henry St, New York"}
+    assert "Tatte's, Boston" in services.read_post(REEL)["caption"] and asked[-1] == "https://www.instagram.com/p/AbC123/"  # /reel/ asks to sign in, /p/ doesn't
+    assert services.read_post("https://vm.tiktok.com/ZMevil/") is None and services.read_post("https://www.instagram.com/share/reel/x/") is None
+    assert services.read_post("https://evil.example/tiktok.com/") is None and not [u for u in asked if "evil.example" in u]
+
+
+def test_setting_up_the_shortcut(env, monkeypatch):
+    from app import posts
+    path, _, _ = _lists(env, monkeypatch)
+    assert '"shortcut": false' in env.client.get(path + "/lists").text  # nobody is offered it until there is one
+    monkeypatch.setattr(posts, "SHORTCUT", "https://www.icloud.com/shortcuts/abc")
+    page = env.client.get(path + "/share").text
+    assert "https://www.icloud.com/shortcuts/abc" in page and f"https://vouch.test{path}/share" in page

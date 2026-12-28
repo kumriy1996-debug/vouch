@@ -565,6 +565,18 @@ def app_lists_paste(token: str, text: str = Form(""), files: list[UploadFile] = 
     return lists.paste(_app_user(token), text, [(f.filename or "", f.file.read(lists.MAX_BYTES + 1)) for f in files], city, called)
 
 
+@app.get("/app/u/{token}/share", response_class=HTMLResponse)
+def app_share_setup(token: str):
+    return lists.share_page(_app_user(token))
+
+
+@app.post("/app/u/{token}/share")
+def app_share(token: str, text: str = Form("")):
+    """A TikTok, a Reel or a list shared from another app. Answers in plain words, which the iPhone Shortcut shows as they are."""
+    u = webapp.user(token)
+    return PlainTextResponse(lists.share_in(u, text[:5000]) if u else lists.OLD_LINK, status_code=200 if u else 404)
+
+
 @app.post("/app/u/{token}/lists/share")
 def app_lists_share(token: str, city: str = Form(""), list: str = Form(""), yes: str = Form("")):
     lists.share(_app_user(token)["phone"], city, list, bool(yes))

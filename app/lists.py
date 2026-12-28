@@ -24,7 +24,7 @@ import zipfile
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
-from . import db, pages, services, webapp
+from . import db, pages, posts, services, webapp
 
 e = pages.e
 MAX_LINES = 1000
@@ -42,6 +42,10 @@ TOO_BIG = "That’s a lot, even for me. Try fewer at a time."
 TOO_LONG = "That’s a lot, even for me. Paste it in two halves."
 NO_LIST = "I can’t open that list. In Google Maps, share it with a link, or send me screenshots."
 TROUBLE = "That one got away from me. Try again?"
+NO_POST = "{} won’t show me that one. Send me a screenshot in My Lists."
+NO_NAMES = "That one doesn’t say the name of the place. If you know it, add it in My Lists."
+OLD_LINK = "I don’t know that link. Open Vouch and set up sharing again."
+WHICH_CITY = "Tell me the city in My Lists."
 TAKEN = "You have a list by that name."
 ONE = {"Restaurants": "Restaurant", "Cafes": "Cafe", "Bars": "Bar", "Bakeries": "Bakery", "Shops": "Shop", "Hotels": "Hotel", "Sights": "Sight"}  # one place of that kind
 
@@ -197,12 +201,19 @@ def read(text, cities=(), here="", called=""):
     return out
 
 
-def add(phone, text, here="", called=""):
-    """Saves a pasted list. Returns the batch, for undo, and the places in it."""
+def add(phone, text, here="", called="", post=""):
+    """Saves a pasted list, or the places in a post. Returns the batch, for undo, and the places in it."""
     batch, mine = secrets.token_urlsafe(6), all_places(phone)
     cities = list(dict.fromkeys(p["city"] for p in mine if p["city"]))
     here = next((c for c in cities if _bare(c) in _bare(called)), here)  # "Paris cafes"
-    places = read(text, cities, here, called)
+    if post:
+        found = posts.read(post, here)
+        if found is None:
+            return batch, None
+        known = {_bare(c): c for c in cities}
+        places = [{"note": "", "town": "", "street": "", "instead": "", "address": None, "lists": [called] if called else [], **p, "city": known.get(_bare(p["city"]), p["city"])} for p in found]
+    else:
+        places = read(text, cities, here, called)
     have = {}
     for p in mine:
         have.setdefault((p["city"], _bare(p["name"])), []).append(p)
@@ -226,14 +237,16 @@ def add(phone, text, here="", called=""):
             old["lists"] += [l for l in p["lists"] if l not in old["lists"]]
             old["note"] = old["note"] or p["note"]
             old["kind"] = old["kind"] or p["kind"]
+            old["post"] = p.get("post") or old.get("post")
+            p["id"] = old["id"]
             if p["cid"]:
                 old["cid"], old["street"] = p["cid"], p["street"] or old["street"]
                 exact[p["cid"]] = old
-            db.x("UPDATE saved_places SET lists=?, note=?, kind=?, cid=?, street=? WHERE id=?",
-                 (json.dumps(old["lists"]), old["note"], old["kind"], old["cid"], old["street"], old["id"]))
+            db.x("UPDATE saved_places SET lists=?, note=?, kind=?, cid=?, street=?, post=? WHERE id=?",
+                 (json.dumps(old["lists"]), old["note"], old["kind"], old["cid"], old["street"], old.get("post"), old["id"]))
             continue
-        p["id"] = db.x("INSERT INTO saved_places (owner, city, name, note, lists, kind, town, cid, street, batch, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                       (phone, p["city"], p["name"], p["note"], json.dumps(p["lists"]), p["kind"], p["town"], p["cid"], p["street"], batch, db.iso()))
+        p["id"] = db.x("INSERT INTO saved_places (owner, city, name, note, lists, kind, town, cid, street, post, batch, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                       (phone, p["city"], p["name"], p["note"], json.dumps(p["lists"]), p["kind"], p["town"], p["cid"], p["street"], p.get("post"), batch, db.iso()))
         have.setdefault((p["city"], _bare(p["name"])), []).append(p)
         if p["cid"]:
             exact[p["cid"]] = p
@@ -257,6 +270,7 @@ def paste(u, text, files=(), here="", called=""):
     except Exception:
         webapp.log.exception("lists: could not open a Google Maps list")
         return {"say": NO_LIST}
+    post = "" if files else posts.link_in(text)
     text = "\n".join([text, *read_out])
     lines = [l for l in text.splitlines() if _bare(l)]
     if len(lines) > MAX_LINES:
@@ -264,17 +278,31 @@ def paste(u, text, files=(), here="", called=""):
     if not lines:
         return {"say": NO_PLACES}
     try:
-        batch, places = add(u["phone"], text, "" if here == NOWHERE else here[:60], called.strip()[:40])
+        batch, places = add(u["phone"], text, "" if here == NOWHERE else here[:60], called.strip()[:40], post)
     except Exception:
         webapp.log.exception("lists: could not read a pasted list")
         return {"say": TROUBLE}
+    if places is None:
+        return {"say": NO_POST.format(posts.app_of(post))}
     if not places:
-        return {"say": NO_PLACES}
+        return {"say": NO_NAMES if post else NO_PLACES}
     cities, on = {p["city"] for p in places}, {l for p in places for l in p["lists"][:1] or [""]}
     new = db.q1("SELECT COUNT(*) n FROM saved_places WHERE batch=?", (batch,))["n"]
+    one = ", ".join(x for x in (places[0]["name"], places[0]["city"]) if x) if post and len(places) == 1 else ""
     return {"city": (cities.pop() or NOWHERE) if len(cities) == 1 else "", "ask": "" in {p["city"] for p in places}, "batch": batch,
             "list": on.pop() if len(on) == 1 else "",  # one list: it opens under its own name
-            "done": f"Added {new:,} place{'' if new == 1 else 's'}" if new else "Already in My Lists"}
+            "ids": [p["id"] for p in places if "id" in p] if post else [],
+            "done": (f"Added {one}" if one else f"Added {new:,} place{'' if new == 1 else 's'}") if new else "Already in My Lists"}
+
+
+def share_in(u, text):
+    """Something shared to Vouch from another app: saved, and what to say about it in a line or two."""
+    r = paste(u, text)
+    if "say" in r:
+        return r["say"]
+    friends = friends_on(u["phone"])
+    who = [n for i in r["ids"] for n in friends({**place(u["phone"], i), "town": ""})] if len(r["ids"]) == 1 else []
+    return " ".join(x for x in (r["done"] + ".", f"{' and '.join(who[:2])} vouched for it." if who else "", WHICH_CITY if r["ask"] else "") if x)
 
 
 # ---------------------------------------------------------------- the places
@@ -805,7 +833,7 @@ def row(p, vouched, friends, sub=""):
     """One place. Everything its sheets show travels with it, so opening one never waits."""
     theirs = "who" in p  # a friend's: it can be saved, not changed
     data = {"id": p["id"], "who": p.get("who", ""), "from": "" if theirs else p["source"] or "", "saved": bool(p.get("saved")), "name": p["name"], "note": p["note"] or "", "city": p["city"], "town": p["town"],
-            "kind": p["kind"], "one": ONE.get(p["kind"], p["kind"] or ""), "lists": p["lists"], "been": bool(p["been_at"]) or vouched(p), "vouched": vouched(p), "friends": friends(p), "street": p["street"], "maps": _maps(p),
+            "kind": p["kind"], "one": ONE.get(p["kind"], p["kind"] or ""), "lists": p["lists"], "been": bool(p["been_at"]) or vouched(p), "vouched": vouched(p), "friends": friends(p), "street": p["street"], "maps": _maps(p), "post": "" if theirs else p["post"] or "",
             "at": p.get("at") or p.get("created_at") or ""}
     letter = _key(p["name"])[:1].upper()
     sub = sub or " · ".join(x for x in (p["street"], p["town"], p["note"] or ONE.get(p["kind"], p["kind"])) if x)
@@ -889,7 +917,7 @@ def lists_page(u, city="", name=""):
     cities = count(everything)
     data = {"base": base, "chat": chat, "city": city, "list": name, "cities": cities, "near": list(dict.fromkeys(cities + count(theirs))), "friends": webapp.friends_of(phone)[:6], "none": NO_NAME,
             "shared": [[r["city"], r["list"]] for r in db.q("SELECT * FROM shared_lists WHERE owner=?", (phone,))], "lists": lists,
-            "kinds": services.KINDS, "sort": not all(p["sorted"] for p in everything)}
+            "kinds": services.KINDS, "shortcut": bool(posts.SHORTCUT), "sort": not all(p["sorted"] for p in everything)}
     add_button = f'<button data-do="create" aria-label="Add">{ADD}</button>'
     if city:
         here = [p for p in everything if p["city"] == _city(city)]
@@ -914,6 +942,15 @@ def lists_page(u, city="", name=""):
         return shell("My Lists", tabs + f'<div class="hello"><h1>{HELLO}</h1><p>{QUIET}</p></div><div class="foot"><button class="btn" data-add>Add a list</button></div>', data)
     part = f'<h2 class="part">Friends’ lists</h2>{friends}' if friends else ""
     return shell("My Lists", tabs + f'<div class="scroll" id="scroll"><div id="found"></div><div class="names" id="picks" hidden></div><div id="cities"><div class="cities">{city_rows(base, everything, lists)}</div>{part}</div></div><div class="dock">{_bar("Search or ask", add_button)}</div>', data)
+
+
+def share_page(u):
+    """Setting up the iPhone Shortcut. The button copies their link first, so there's only pasting left to do."""
+    chat, link = f"/app/u/{u['token']}", f"{os.environ.get('PUBLIC_BASE_URL', '').rstrip('/')}/app/u/{u['token']}/share"
+    get = f'<a class="btn" id="get" href="{e(posts.SHORTCUT)}" target="_blank" rel="noopener">Get the shortcut</a>' if posts.SHORTCUT else ""
+    return shell("Save from TikTok and Instagram", _top(chat + "/lists", "") + f"""<div class="hello"><h1>See a place, share it to Vouch.</h1><p>Set up once. The button copies your Vouch link. Paste it when you’re asked.</p><p>Then tap Share on any TikTok or Reel, and pick Vouch.</p></div>
+<div class="foot">{get}<button class="quiet" id="copy" style="width:100%">Copy my link</button></div>""",
+                 {"base": chat + "/lists", "chat": chat, "city": "", "list": "", "cities": [], "near": [], "friends": [], "shared": [], "lists": [], "none": "", "link": link})
 
 
 def _bar(hint, button):
@@ -954,7 +991,7 @@ def asked(u, question, city, of=None, name=""):
 
 NO_NAME = 'Nothing by that name.'
 NONE_YET = 'Nothing yet. Tap Add to pick places.'
-SHEETS = f"""<dialog id="add" aria-label="Add a list"><form id="addform"><h1>Add a list</h1><input class="words2" name="called" placeholder="Name, if you like" aria-label="Name of the list" autocomplete="off" maxlength="40"><textarea name="text" aria-label="Your list" placeholder="Paste it here, or a Google Maps list’s link."></textarea><p class="say" id="say" role="status" hidden></p><button class="btn">Add</button><label class="quiet pic">Choose a photo or file<input type="file" id="files" multiple accept="image/*,.pdf,.docx,.xlsx,.csv,.txt,.md"></label></form></dialog>
+SHEETS = f"""<dialog id="add" aria-label="Add a list"><form id="addform"><h1>Add a list</h1><input class="words2" name="called" placeholder="Name, if you like" aria-label="Name of the list" autocomplete="off" maxlength="40"><textarea name="text" aria-label="Your list" placeholder="Paste it here, or a link from Google Maps, TikTok or Instagram."></textarea><p class="say" id="say" role="status" hidden></p><button class="btn">Add</button><label class="quiet pic">Choose a photo or file<input type="file" id="files" multiple accept="image/*,.pdf,.docx,.xlsx,.csv,.txt,.md"></label></form></dialog>
 <dialog id="place" tabindex="-1"></dialog>"""
 
 JS = f"var TICK={json.dumps(TICK)},ADD={json.dumps(ADD)},DOTS={json.dumps(DOTS)},PENCIL={json.dumps(PENCIL)},TRASH={json.dumps(TRASH)},LONG={LONG};" + r"""
@@ -1035,11 +1072,11 @@ function show(h,tall){sheet.className=tall?'tall':'';sheet.innerHTML=h;if(!sheet
 function opt(attr,t,on,sub,shown){return '<button class="opt" '+attr+'="'+esc(t)+'"><span class="grow">'+esc(shown||t)+'</span>'+(sub?'<span class="where">'+esc(sub)+'</span>':'')+(on?TICK:'')+'</button>';}
 function typed(what,label){return '<form class="opt new" data-form="'+what+'"><input name="v" class="grow" placeholder="'+label+'" aria-label="'+label+'" autocomplete="off" maxlength="60" required><button aria-label="'+label+'">'+ADD+'</button></form>';}
 function theirSheet(){var p=open;show('<h1 class="p">'+esc(p.name)+'</h1><p class="det">'+esc((p.street?p.street+', ':'')+(p.town||p.city))+'</p>'+(p.note?'<p class="q">“'+esc(p.note)+'”</p>':'')+'<p class="by"><i class="face">'+esc(p.who[0].toUpperCase())+'</i>'+(p.id[0]==='r'?esc(p.who)+' vouched for it':'From '+esc(p.who)+'’s lists')+'</p><button class="btn" data-do="save"'+(p.saved?' disabled':'')+'>'+(p.saved?'In My Lists':'Save to My Lists')+'</button><div class="two"><button class="quiet" data-do="add">Add to list</button><a class="quiet" href="'+esc(p.maps)+'" target="_blank" rel="noopener">Google Maps</a></div>');}
-function placeSheet(){var p=open;if(p.who)return theirSheet();show('<div class="head"><div class="grow"><h1 class="p">'+esc(p.name)+'</h1><p class="det">'+esc([p.one,p.street,p.town||(D.city?'':p.city)].concat(p.lists).filter(Boolean).join(' · '))+'</p></div><button class="ic" data-do="more2" aria-label="More">'+DOTS+'</button></div>'+(p.note?'<p class="q">“'+esc(p.note)+'”</p>':'')+(p.friends.length?'<p class="by"><i class="face">'+esc(p.friends[0][0].toUpperCase())+'</i>'+esc(p.friends.slice(0,3).join(', '))+' vouched for it</p>':p.from?'<p class="by">From '+esc(p.from)+'</p>':'')+
+function placeSheet(){var p=open;if(p.who)return theirSheet();show('<div class="head"><div class="grow"><h1 class="p">'+esc(p.name)+'</h1><p class="det">'+esc([p.one,p.street,p.town||(D.city?'':p.city)].concat(p.lists).filter(Boolean).join(' · '))+'</p></div><button class="ic" data-do="more2" aria-label="More">'+DOTS+'</button></div>'+(p.note?'<p class="q">“'+esc(p.note)+'”</p>':'')+(p.friends.length?'<p class="by"><i class="face">'+esc(p.friends[0][0].toUpperCase())+'</i>'+esc(p.friends.slice(0,3).join(', '))+' vouched for it</p>':p.from?'<p class="by">From '+esc(p.from)+'</p>':'')+(p.post?'<a class="by" href="'+esc(p.post)+'" target="_blank" rel="noopener">'+IC.post+(/tiktok/.test(p.post)?'See the TikTok':'See it on Instagram')+'</a>':'')+
  '<a class="btn" href="'+esc(p.maps)+'" target="_blank" rel="noopener">Google Maps</a><button class="btn soft" data-do="'+(p.been?'who':'went')+'">'+(p.been?'Vouch for it':'I’ve been')+'</button>');}
 // The menus behind the three dots.
 function svg(d){return '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+d+'</svg>';}
-var RING='<circle cx="12" cy="12" r="8.5"/>',IC={add:svg(RING+'<path d="M12 8.2v7.6M8.200 12h7.600"/>'),off:svg(RING+'<path d="M8.200 12h7.600"/>'),been:svg(RING+'<path d="M8 12.300l2.800 2.800L16 9.500"/>'),say:svg('<path d="M5 5.500h14v10H11l-4 3.500v-3.500H5z"/>'),pin:svg('<path d="M12 21s7-6.200 7-11.500a7 7 0 0 0-14 0C5 14.800 12 21 12 21z"/><circle cx="12" cy="9.500" r="2.400"/>'),merge:svg('<path d="M5 4v3c0 4 7 3.500 7 8v5M19 4v3c0 4-7 3.500-7 8M9 17l3 3 3-3"/>'),eye:svg('<circle cx="9" cy="9" r="3.200"/><path d="M3.500 19c.4-3.400 2.500-5 5.500-5s5.100 1.600 5.500 5M16 6.200a3 3 0 0 1 0 5.600M17.500 14.300c1.800.6 2.800 2.100 3 4.700"/>'),kind:svg('<path d="M4 12V4h8l8 8-8 8z"/><circle cx="8.500" cy="8.500" r="1"/>')};
+var RING='<circle cx="12" cy="12" r="8.5"/>',IC={post:svg('<rect x="6" y="3" width="12" height="18" rx="2.500"/><path d="M10.500 9.200v5.600l4.300-2.800z"/>'),add:svg(RING+'<path d="M12 8.2v7.6M8.200 12h7.600"/>'),off:svg(RING+'<path d="M8.200 12h7.600"/>'),been:svg(RING+'<path d="M8 12.300l2.800 2.800L16 9.500"/>'),say:svg('<path d="M5 5.500h14v10H11l-4 3.500v-3.500H5z"/>'),pin:svg('<path d="M12 21s7-6.200 7-11.500a7 7 0 0 0-14 0C5 14.800 12 21 12 21z"/><circle cx="12" cy="9.500" r="2.400"/>'),merge:svg('<path d="M5 4v3c0 4 7 3.500 7 8v5M19 4v3c0 4-7 3.500-7 8M9 17l3 3 3-3"/>'),eye:svg('<circle cx="9" cy="9" r="3.200"/><path d="M3.500 19c.4-3.400 2.500-5 5.500-5s5.100 1.600 5.500 5M16 6.200a3 3 0 0 1 0 5.600M17.500 14.300c1.800.6 2.800 2.100 3 4.700"/>'),kind:svg('<path d="M4 12V4h8l8 8-8 8z"/><circle cx="8.500" cy="8.500" r="1"/>')};
 function op(icon,t,what,right,cls){return '<button class="opt op '+(cls||'')+'" data-do="'+what+'">'+icon+'<span>'+esc(t)+'</span>'+(right||'')+'</button>';}
 function tile(t){return '<span class="cv">'+esc((plain(t).replace(/^the /,'')||t)[0].toUpperCase())+'</span>';}
 function what(t,sub){return '<div class="what">'+tile(t)+'<span class="grow"><span>'+esc(t)+'</span><small>'+esc(sub)+'</small></span></div>';}
@@ -1062,7 +1099,7 @@ function put(f,to,off,then){var all={city:G.city,ids:G.ids.join(' '),lists:JSON.
 function mergeSheet(){show(top3('Merge lists')+'<div class="pick">'+D.lists.filter(function(l){return l.n}).map(function(l){return pickList(l,'merge',false,[l.city,places(l.n)].filter(Boolean).join(' · '))}).join('')+'</div><button class="btn" data-do="merged" disabled>Merge into a new list</button>',true);}
 function createSheet(){var many={};D.lists.forEach(function(l){if(l.n)many[l.city]=(many[l.city]||0)+1});if(!D.near.length){addList();return;}
  function big(icon,t,sub,what){return '<button class="opt" data-do="'+what+'"><span class="cv">'+icon+'</span><span class="grow"><span>'+t+'</span><small>'+sub+'</small></span></button>';}
- show(big(ADD,'New list','Pick places from the lists you have','newlist')+big(IC.pin,'Add a list','From Notes, an AI chat, a photo or a Google Maps link','bring')+(Object.keys(many).some(function(c){return many[c]>1})?big(IC.merge,'Merge lists','Put two or more into a new one','merge'):''));}
+ show(big(ADD,'New list','Pick places from the lists you have','newlist')+big(IC.pin,'Add a list','From Notes, an AI chat, a photo or a Google Maps link','bring')+(D.shortcut&&/iPhone|iPad/.test(navigator.userAgent)?big(IC.post,'Save from TikTok and Instagram','Set up once, then share to Vouch','shortcut'):'')+(Object.keys(many).some(function(c){return many[c]>1})?big(IC.merge,'Merge lists','Put two or more into a new one','merge'):''));}
 function pressed(what){return [].filter.call(sheet.querySelectorAll('[data-'+what+']'),function(b){return b.getAttribute('aria-pressed')==='true'});}
 function flip(b){b.setAttribute('aria-pressed',b.getAttribute('aria-pressed')!=='true');}
 // Picking places for the list that's open. Each tap is saved, and the list is up to date when the sheet closes.
@@ -1103,7 +1140,7 @@ var act={
  name:function(v){var say=sheet.querySelector('.say'),b=sheet.querySelector('.btn');b.disabled=true;put({city:G.at,'new':1},[v],[],function(r){if(r.say){b.disabled=false;say.textContent=r.say;say.hidden=false;return;}
   if(G.stay){sheet.close();return again().then(function(){toast('Added to '+v,undo(G.at,r))});}later({t:r.n?'Added '+places(r.n):'',was:r.was,made:r.batch,city:G.at});location.href=url(G.at,v);});},
  more:function(b){opened=b.closest('.row');open=data(opened);moreSheet();},more2:function(){moreSheet(true);},menu:function(b){T={city:b.dataset.city,list:b.dataset.list};menuSheet();},
- been:function(){been();sheet.close();},went:function(){been();placeSheet();},close:function(){sheet.close();},create:createSheet,bring:addList,
+ been:function(){been();sheet.close();},went:function(){been();placeSheet();},close:function(){sheet.close();},create:createSheet,bring:addList,shortcut:function(){location.href=D.chat+'/share';},
  add:function(){G={city:open.city,ids:[open.id],lists:[],was:open.who?[]:open.lists,stay:true};addSheet();},addto:function(){G={city:T.city,ids:[],lists:[T.list],was:[]};addSheet();},addall:function(){G={city:D.city==='-'?'':D.city,ids:rows().filter(function(r){return !r.hidden}).map(function(r){return data(r).id}),lists:[],was:[]};addSheet();},
  fresh:function(){if(!sheet.querySelector('[data-do=added]'))G={city:T.city,ids:[],lists:[],was:[]};nameSheet();},newlist:function(){G={ids:[],lists:[],was:[]};if(D.city)G.city=D.city==='-'?'':D.city;nameSheet();},merge:mergeSheet,
  merged:function(){var ls=pressed('merge');G={city:ls[0].dataset.city,ids:[],lists:ls.map(function(b){return b.dataset.merge}),was:[]};nameSheet();},
@@ -1167,6 +1204,8 @@ if(D.list&&/^#(add|edit)$/.test(location.hash)){var h=location.hash;history.repl
 if(D.sort)post('/sort',{}).then(again).catch(function(){});
 // Shared to Vouch from another app: it's in the box, ready to add.
 (function(){var q=new URLSearchParams(location.search),t=['title','add','link'].map(function(k){return q.get(k)}).filter(Boolean).join('\n');if(!q.has('add')&&!q.has('link'))return;
- history.replaceState(null,'',D.base);$('add').showModal();$('addform').elements.text.value=t;if(/goo\.gl|google\./.test(t))bring([]);})();
+ history.replaceState(null,'',D.base);$('add').showModal();$('addform').elements.text.value=t;if(/goo\.gl|google\.|tiktok\.com|instagram\.com/.test(t))bring([]);})();
+// Setting up the Shortcut: their link goes along on the clipboard.
+if(D.link)['get','copy'].forEach(function(id){if($(id))$(id).addEventListener('click',function(){navigator.clipboard.writeText(D.link).then(function(){toast('Link copied')}).catch(trouble);});});
 window.addEventListener('pageshow',function(ev){if(ev.persisted){document.querySelectorAll('dialog[open]').forEach(function(x){x.close()});location.reload();}});
 """
