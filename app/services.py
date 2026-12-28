@@ -311,7 +311,7 @@ def _preview(page):
 
 
 def _tiktok(page):
-    """A TikTok's caption, and the place tagged on it."""
+    """A TikTok's caption, the words written on the video, and the place tagged on it."""
     found = re.search(r'<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__"[^>]*>(.*?)</script>', page, re.S)
     try:
         post = json.loads(found[1])["__DEFAULT_SCOPE__"]["webapp.video-detail"]["itemInfo"]["itemStruct"]
@@ -319,12 +319,13 @@ def _tiktok(page):
         return ""
     tag = post.get("poi") or {}
     where = ", ".join(x for x in (tag.get("name"), tag.get("address"), tag.get("city")) if x)
-    return "\n".join(x for x in (post.get("desc"), f"Tagged place: {where}" if where else "") if x)
+    written = [" ".join(t.split()) for s in post.get("stickersOnItem") or [] for t in s.get("stickerText") or []]
+    return "\n".join(x for x in (post.get("desc"), f"Written on the video: {' / '.join(written)}" if written else "", f"Tagged place: {where}" if where else "") if x)
 
 
 POST_SYSTEM = f"""This is the caption of a video or photo someone saved because they want to go there. List the places it recommends: restaurants, cafes, bars, shops, hotels, sights and the like.
 Only places the caption names, by a name, an @handle or a hashtag. If it doesn't name one, the list is empty: never guess from the city, the dish or the account.
-If it ends with a tagged place, that counts as named in the caption, unless it's only a city.
+Words written on the video count as the caption. If it ends with a tagged place, that counts as named in the caption, unless it's only a city.
 Leave out the account that posted it unless the caption is about that place, and leave out brands, people, festivals, and cities or neighborhoods on their own.
 name: the name as written there. From a handle or hashtag, only the letters that are the name (@lucali.bk is Lucali, #pinkmammaparis is Pink Mamma).
 where: the street, neighborhood or city the caption gives for it, as written. Empty if it doesn't.

@@ -1,6 +1,6 @@
 """A TikTok or an Instagram post shared to Vouch: which places it names, and where they are.
 
-The caption is all Vouch reads. A place has to be named there, and a city is only given when the caption says it or
+Vouch reads the caption, and on TikTok the words written on the video. A place has to be named there, and a city is only given when the caption says it or
 Google knows just one place by that name. Otherwise the place waits for them to say, like any place without a city.
 lists.paste calls this, so the iPhone Shortcut, Android's share sheet, My Lists, the chat and one day an iPhone app all work the same.
 """

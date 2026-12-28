@@ -1853,13 +1853,13 @@ def test_reading_a_post_stays_with_tiktok_and_instagram(env, monkeypatch):
         if to:
             return httpx.Response(302, headers={"location": to})
         if "tiktok" in request.url.host:
-            post = {"desc": "best pizza", "poi": {"name": "Lucali", "address": "575 Henry St", "city": "New York"}}
+            post = {"desc": "best pizza", "stickersOnItem": [{"stickerText": ["📍 Lucali"]}], "poi": {"name": "Lucali", "address": "575 Henry St", "city": "New York"}}
             return httpx.Response(200, text='<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">' + json.dumps(
                 {"__DEFAULT_SCOPE__": {"webapp.video-detail": {"itemInfo": {"itemStruct": post}}}}) + "</script>" if "/video/" in request.url.path else "a page")
         return httpx.Response(200, text='<meta property="og:title" content="Ana on Instagram: &quot;Tatte&#x27;s, Boston&quot;" />')
     real = httpx.Client
     monkeypatch.setattr(services.httpx, "Client", lambda **k: real(transport=httpx.MockTransport(answer), **k))
-    assert services.read_post(TIKTOK) == {"url": "https://www.tiktok.com/@a/video/123", "caption": "best pizza\nTagged place: Lucali, 575 Henry St, New York"}
+    assert services.read_post(TIKTOK) == {"url": "https://www.tiktok.com/@a/video/123", "caption": "best pizza\nWritten on the video: 📍 Lucali\nTagged place: Lucali, 575 Henry St, New York"}
     assert "Tatte's, Boston" in services.read_post(REEL)["caption"] and asked[-1] == "https://www.instagram.com/p/AbC123/"  # /reel/ asks to sign in, /p/ doesn't
     assert services.read_post("https://vm.tiktok.com/ZMevil/") is None and services.read_post("https://www.instagram.com/share/reel/x/") is None
     assert services.read_post("https://evil.example/tiktok.com/") is None and not [u for u in asked if "evil.example" in u]
